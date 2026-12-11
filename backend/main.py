@@ -1,0 +1,1137 @@
+from contextlib import asynccontextmanager
+import os
+import random
+import time
+from typing import Any, Optional
+
+import jwt
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from database import get_connection, hash_password, init_db
+
+JWT_SECRET = os.environ.get("CAMPUSFLOW_JWT_SECRET", "campusflow-local-dev-secret-change-in-prod")
+JWT_ALGORITHM = "HS256"
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="CampusFlow Local API", version="1.0.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+def ok(content: Any = None, msg: str = "Success", include_content: bool = True) -> dict:
+    res: dict[str, Any] = {"STS": "200", "MSG": msg}
+    if include_content:
+        res["CONTENT"] = content
+    return res
+
+
+def err(msg: str, sts: str = "400", content: Any = None, include_content: bool = True) -> dict:
+    res: dict[str, Any] = {"STS": sts, "MSG": msg}
+    if include_content:
+        res["CONTENT"] = content if content is not None else ""
+    return res
+
+
+def create_token(user_id: int, email: str, role: str) -> str:
+    payload = {
+        "sub": str(user_id),
+        "email": email,
+        "role": role,
+        "iat": int(time.time()),
+        "exp": int(time.time()) + 60 * 60 * 24 * 7,
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def require_auth(authorization: Optional[str] = Header(default=None)) -> dict:
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Missing Authorization header")
+    token = authorization.replace("Bearer ", "").strip()
+    try:
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.PyJWTError as exc:
+        raise HTTPException(status_code=401, detail=f"Invalid token: {exc}") from exc
+
+
+def row_to_user(row: Any) -> dict:
+    return {
+        "id": row["id"],
+        "email": row["email"],
+        "fullName": row["fullName"],
+        "phoneNo": row["phoneNo"],
+        "address": row["address"],
+        "profile_pic": row["profile_pic"],
+        "designation": row["designation"],
+        "department": row["departmentId"] or "",
+        "completeProfile": bool(row["completeProfile"]),
+        "enabled": bool(row["enabled"]),
+        "joinDate": row["joinDate"],
+    }
+
+
+def row_to_student(conn: Any, row: Any) -> dict:
+    dept = conn.execute("SELECT id, name, description FROM departments WHERE id = ?", (row["departmentId"],)).fetchone()
+    yr = conn.execute("SELECT id, year FROM years WHERE id = ?", (row["yearId"],)).fetchone()
+    batch = conn.execute("SELECT id, batchName, batchDescription FROM batches WHERE id = ?", (row["batchId"],)).fetchone()
+    return {
+        "id": row["id"],
+        "fullName": row["fullName"],
+        "email": row["email"],
+        "password": "",
+        "phone": row["phoneNo"],
+        "enrollment": row["enrollment"],
+        "profile_pic": row["profile_pic"],
+        "hostelAdmission": bool(row["hostelAllowance"]),
+        "creationDate": row["joinDate"],
+        "department": dict(dept) if dept else {"id": 0, "name": "General", "description": ""},
+        "year": dict(yr) if yr else {"id": 0, "year": "N/A"},
+        "batch": dict(batch) if batch else {"id": 0, "batchName": "N/A", "batchDescription": ""},
+    }
+
+
+def row_to_sheet(row: Any) -> dict:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "description": row["description"],
+        "category": row["category"],
+        "link": row["link"],
+        "imageLink": row["imageLink"],
+        "creationDate": row["creationDate"],
+    }
+
+
+# ---------- Request Models ----------
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class CreateUserRequest(BaseModel):
+    email: str
+    fullName: str
+    password: str
+    phoneNo: str = ""
+    address: str = ""
+    profile_pic: str = ""
+
+
+class CreateStudentRequest(BaseModel):
+    email: str
+    enrollment: str
+    fullName: str
+    password: str
+    phone: str = ""
+    profile_pic: str = ""
+
+
+class AddBannerRequest(BaseModel):
+    imageLink: str
+    title: str
+
+
+class CreateDepartmentRequest(BaseModel):
+    description: str
+    name: str
+
+
+class CreateYearRequest(BaseModel):
+    year: str
+
+
+class AddBatchRequest(BaseModel):
+    batchDescription: str
+    batchName: str
+
+
+class CreateSpreadSheetRequest(BaseModel):
+    category: str = ""
+    description: str
+    imageLink: str = ""
+    link: str = ""
+    title: str
+
+
+class CreateDeadlineRequest(BaseModel):
+    description: str
+    endDate: str
+    startDate: str
+    title: str
+
+
+class AddBookRequest(BaseModel):
+    author: str
+    bookLink: str = ""
+    description: str
+    publisher: str
+    title: str
+
+
+class CreateStoreRequest(BaseModel):
+    category: str
+
+
+class AddStockRequest(BaseModel):
+    description: str
+    price: str
+    title: str
+
+
+class CreateTimeTableRequest(BaseModel):
+    category: str
+    description: str
+    downloadUrl: str
+    title: str
+
+
+class CreateLostReportRequest(BaseModel):
+    description: str
+    link: str = ""
+    status: str = "LOST"
+    title: str
+
+
+class AddAdmissionRequest(BaseModel):
+    aadharLink: str = ""
+    address: str
+    department: str
+    diplomaPercentage: str
+    parentPhoneNo: str
+    schoolPercentage: str
+    studentName: str
+    studentPhoneNo: str
+    year: str
+
+
+class CreateBonafideRequest(BaseModel):
+    description: str
+    title: str
+
+
+# ---------- Health ----------
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "CampusFlow Local API"}
+
+
+# ---------- Auth & Users ----------
+
+@app.post("/auth/login")
+def login(body: LoginRequest):
+    conn = get_connection()
+    user = conn.execute("SELECT * FROM users WHERE email = ?", (body.email.strip(),)).fetchone()
+    if not user or user["password"] != hash_password(body.password):
+        conn.close()
+        return err("Invalid email or password", sts="401", content=None, include_content=False)
+
+    dept = conn.execute("SELECT name FROM departments WHERE id = ?", (user["departmentId"],)).fetchone()
+    yr = conn.execute("SELECT year FROM years WHERE id = ?", (user["yearId"],)).fetchone()
+    batch = conn.execute("SELECT batchName FROM batches WHERE id = ?", (user["batchId"],)).fetchone()
+    token = create_token(user["id"], user["email"], user["roleName"])
+    content = {
+        "token": token,
+        "userId": user["id"],
+        "userName": user["email"],
+        "fullName": user["fullName"],
+        "userRole": user["roleName"],
+        "userProfilePic": user["profile_pic"],
+        "departmentId": user["departmentId"] or 0,
+        "departmentName": dept["name"] if dept else "",
+        "yearId": user["yearId"] or 0,
+        "yearName": yr["year"] if yr else "",
+        "batchId": user["batchId"] or 0,
+        "batchName": batch["batchName"] if batch else "",
+        "hostelAllowance": bool(user["hostelAllowance"]),
+        "enrollement": user["enrollment"],
+    }
+    conn.close()
+    return ok(content, "Login successful")
+
+
+def register_staff_user(body: CreateUserRequest, role_name: str, designation: str, department_id: int = 0) -> dict:
+    conn = get_connection()
+    existing = conn.execute("SELECT id FROM users WHERE email = ?", (body.email.strip(),)).fetchone()
+    if existing:
+        conn.close()
+        return err("Email already registered", include_content=False)
+    now_ms = int(time.time() * 1000)
+    conn.execute(
+        """
+        INSERT INTO users (email, password, fullName, phoneNo, address, profile_pic, designation, roleName, departmentId, joinDate)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (body.email.strip(), hash_password(body.password), body.fullName, body.phoneNo, body.address, body.profile_pic, designation, role_name, department_id, now_ms),
+    )
+    conn.commit()
+    conn.close()
+    return ok(msg=f"{role_name} registered successfully", include_content=False)
+
+
+@app.post("/auth/super/register")
+def create_super_admin(body: CreateUserRequest):
+    return register_staff_user(body, "ROLE_SUPER_ADMIN", "Super Admin")
+
+
+@app.post("/auth/principle/register")
+def create_principle(body: CreateUserRequest, _: dict = Depends(require_auth)):
+    return register_staff_user(body, "ROLE_PRINCIPLE", "Principal")
+
+
+@app.post("/auth/faculty/register/{departmentId}")
+def create_faculty(departmentId: int, body: CreateUserRequest, _: dict = Depends(require_auth)):
+    return register_staff_user(body, "ROLE_FACULTY", "Faculty", departmentId)
+
+
+@app.post("/auth/lib/register")
+def create_lib(body: CreateUserRequest, _: dict = Depends(require_auth)):
+    return register_staff_user(body, "ROLE_LIB", "Librarian")
+
+
+@app.post("/auth/cooperative/register")
+def create_cooperative(body: CreateUserRequest, _: dict = Depends(require_auth)):
+    return register_staff_user(body, "ROLE_COOPERATIVE", "Co-operative Store Manager")
+
+
+@app.post("/auth/hostel/register")
+def create_warden(body: CreateUserRequest, _: dict = Depends(require_auth)):
+    return register_staff_user(body, "ROLE_WARDEN", "Hostel Warden")
+
+
+@app.post("/auth/office/register")
+def create_office(body: CreateUserRequest, _: dict = Depends(require_auth)):
+    return register_staff_user(body, "ROLE_OFFICE", "Office Staff")
+
+
+@app.post("/student/create/{yearId}/{departmentId}/{batchId}")
+def add_student(yearId: int, departmentId: int, batchId: int, body: CreateStudentRequest):
+    conn = get_connection()
+    if conn.execute("SELECT id FROM users WHERE email = ?", (body.email.strip(),)).fetchone():
+        conn.close()
+        return err("Student email already exists", include_content=False)
+    now_ms = int(time.time() * 1000)
+    cur = conn.execute(
+        """
+        INSERT INTO users (email, password, fullName, phoneNo, profile_pic, designation, roleName, departmentId, yearId, batchId, enrollment, joinDate)
+        VALUES (?, ?, ?, ?, ?, 'Student', 'ROLE_STUDENT', ?, ?, ?, ?, ?)
+        """,
+        (body.email.strip(), hash_password(body.password), body.fullName, body.phone, body.profile_pic, departmentId, yearId, batchId, body.enrollment, now_ms),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+    student = row_to_student(conn, row)
+    conn.close()
+    return ok(student, "Student registered successfully")
+
+
+@app.get("/user/role")
+def get_all_roles(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT id, roleName FROM roles ORDER BY id").fetchall()
+    conn.close()
+    return ok([dict(r) for r in rows], "Roles fetched")
+
+
+@app.get("/user/role/{roleName}")
+def get_all_users_by_role(roleName: str, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM users WHERE roleName = ? ORDER BY id DESC", (roleName,)).fetchall()
+    users = [row_to_user(r) for r in rows]
+    conn.close()
+    return ok(users, "Users fetched")
+
+
+@app.post("/auth/send-otp")
+def send_otp(email: str = Query(...)):
+    conn = get_connection()
+    user = conn.execute("SELECT id FROM users WHERE email = ?", (email.strip(),)).fetchone()
+    if not user:
+        conn.close()
+        return err("Email not found")
+    otp = f"{random.randint(100000, 999999)}"
+    expires_at = int(time.time()) + 600
+    conn.execute("INSERT OR REPLACE INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)", (email.strip(), otp, expires_at))
+    conn.commit()
+    conn.close()
+    return ok(otp, f"OTP generated (dev mode: {otp})")
+
+
+@app.post("/auth/validate-otp")
+def validate_otp(email: str = Query(...), otp: str = Query(...)):
+    conn = get_connection()
+    row = conn.execute("SELECT otp, expiresAt FROM otps WHERE email = ?", (email.strip(),)).fetchone()
+    conn.close()
+    if not row or row["otp"] != otp or row["expiresAt"] < int(time.time()):
+        return err("Invalid or expired OTP")
+    return ok("VALID", "OTP verified")
+
+
+@app.put("/auth/changePassword")
+def change_password(email: str = Query(...), password: str = Query(...)):
+    conn = get_connection()
+    cur = conn.execute("UPDATE users SET password = ? WHERE email = ?", (hash_password(password), email.strip()))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        return err("User not found")
+    return ok("UPDATED", "Password updated successfully")
+
+
+# ---------- Banners ----------
+
+@app.get("/banner/")
+def get_banners(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT id, title, imageLink, creationDate FROM banners ORDER BY id DESC").fetchall()
+    conn.close()
+    return ok([dict(r) for r in rows], "Banners fetched")
+
+
+@app.post("/banner/create")
+def create_banner(body: AddBannerRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    now_ms = int(time.time() * 1000)
+    cur = conn.execute("INSERT INTO banners (title, imageLink, creationDate) VALUES (?, ?, ?)", (body.title, body.imageLink, now_ms))
+    conn.commit()
+    row = conn.execute("SELECT id, title, imageLink, creationDate FROM banners WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok(dict(row), "Banner created")
+
+
+@app.delete("/banner/{id}")
+def delete_banner(id: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM banners WHERE id = ?", (id,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Banner deleted")
+
+
+# ---------- Departments, Years, Batches ----------
+
+@app.get("/department/")
+def get_all_departments():
+    conn = get_connection()
+    rows = conn.execute("SELECT id, name, description FROM departments ORDER BY id").fetchall()
+    conn.close()
+    return ok([dict(r) for r in rows], "Departments fetched")
+
+
+@app.post("/department/create")
+def create_department(body: CreateDepartmentRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute("INSERT INTO departments (name, description) VALUES (?, ?)", (body.name, body.description))
+    conn.commit()
+    row = conn.execute("SELECT id, name, description FROM departments WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok(dict(row), "Department created")
+
+
+@app.delete("/department/{id}")
+def delete_department(id: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM departments WHERE id = ?", (id,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Department deleted")
+
+
+@app.get("/year/")
+def get_all_years():
+    conn = get_connection()
+    rows = conn.execute("SELECT id, year FROM years ORDER BY id").fetchall()
+    conn.close()
+    return ok([dict(r) for r in rows], "Years fetched")
+
+
+@app.post("/year/create")
+def create_year(body: CreateYearRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute("INSERT INTO years (year) VALUES (?)", (body.year,))
+    conn.commit()
+    row = conn.execute("SELECT id, year FROM years WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok(dict(row), "Year created")
+
+
+@app.delete("/year/{id}")
+def delete_year(id: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM years WHERE id = ?", (id,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Year deleted")
+
+
+@app.get("/batch/department/{departmentId}")
+def get_all_batches(departmentId: int):
+    conn = get_connection()
+    rows = conn.execute("SELECT id, batchName, batchDescription FROM batches WHERE departmentId = ? ORDER BY id", (departmentId,)).fetchall()
+    conn.close()
+    return ok([dict(r) for r in rows], "Batches fetched")
+
+
+@app.post("/batch/create/{departmentId}")
+def create_batch(departmentId: int, body: AddBatchRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute(
+        "INSERT INTO batches (batchName, batchDescription, departmentId) VALUES (?, ?, ?)",
+        (body.batchName, body.batchDescription, departmentId),
+    )
+    conn.commit()
+    row = conn.execute("SELECT id, batchName, batchDescription FROM batches WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok(dict(row), "Batch created")
+
+
+@app.delete("/batch/{batchId}")
+def delete_batch(batchId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM batches WHERE id = ?", (batchId,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Batch deleted")
+
+
+# ---------- Spreadsheets (Notes, Assignments, Notices, Attendance, Workload, Budgets, Penalties) ----------
+
+def insert_spreadsheet(category: str, department_id: int, user_id: int, body: CreateSpreadSheetRequest) -> dict:
+    conn = get_connection()
+    now_ms = int(time.time() * 1000)
+    cur = conn.execute(
+        """
+        INSERT INTO spreadsheets (title, description, category, link, imageLink, departmentId, userId, creationDate)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (body.title, body.description, category, body.link, body.imageLink, department_id, user_id, now_ms),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM spreadsheets WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok(row_to_sheet(row), "Created successfully")
+
+
+@app.get("/spreadsheet/user")
+def get_spreadsheets_by_user(
+    category: str = Query(...),
+    department: int = Query(...),
+    userId: int = Query(...),
+    _: dict = Depends(require_auth),
+):
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM spreadsheets WHERE category = ? AND (departmentId = ? OR departmentId = 0) AND userId = ? ORDER BY id DESC",
+        (category, department, userId),
+    ).fetchall()
+    conn.close()
+    return ok([row_to_sheet(r) for r in rows], "Fetched successfully")
+
+
+@app.get("/spreadsheet/")
+def get_spreadsheets_by_category_and_department(
+    category: str = Query(...),
+    department: int = Query(...),
+    _: dict = Depends(require_auth),
+):
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT * FROM spreadsheets WHERE category = ? AND (departmentId = ? OR departmentId = 0) ORDER BY id DESC",
+        (category, department),
+    ).fetchall()
+    conn.close()
+    return ok([row_to_sheet(r) for r in rows], "Fetched successfully")
+
+
+@app.get("/spreadsheet/category")
+def get_spreadsheets_by_category_name(category: str = Query(...), _: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM spreadsheets WHERE category = ? ORDER BY id DESC", (category,)).fetchall()
+    conn.close()
+    return ok([row_to_sheet(r) for r in rows], "Fetched successfully")
+
+
+@app.post("/spreadsheet/create/{departmentId}/{userId}")
+def create_spreadsheet(departmentId: int, userId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+    return insert_spreadsheet(body.category, departmentId, userId, body)
+
+
+@app.post("/spreadsheet/create/budget/{userId}")
+def create_budget(userId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+    return insert_spreadsheet(body.category or "BUDGET", 0, userId, body)
+
+
+@app.post("/spreadsheet/create/penalty/{userId}")
+def create_penalty(userId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+    return insert_spreadsheet(body.category or "PENALTY", 0, userId, body)
+
+
+@app.put("/spreadsheet/update/{sheetId}")
+def update_sheet(sheetId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE spreadsheets SET title = ?, description = ?, category = ?, link = ?, imageLink = ? WHERE id = ?",
+        (body.title, body.description, body.category, body.link, body.imageLink, sheetId),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM spreadsheets WHERE id = ?", (sheetId,)).fetchone()
+    conn.close()
+    if not row:
+        return err("Spreadsheet not found", sts="404", include_content=False)
+    return ok(row_to_sheet(row), "Updated successfully")
+
+
+@app.delete("/spreadsheet/delete/{sheetId}")
+def delete_sheet(sheetId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM spreadsheets WHERE id = ?", (sheetId,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Deleted successfully")
+
+
+# ---------- Notifications ----------
+
+@app.post("/api/notifications/send")
+def send_notification(title: str = Query(...), description: str = Query(...), _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("INSERT INTO notifications (title, description, createdAt) VALUES (?, ?, ?)", (title, description, int(time.time() * 1000)))
+    conn.commit()
+    conn.close()
+    return ok("SENT", "Notification queued")
+
+
+# ---------- Deadlines ----------
+
+@app.get("/deadline/")
+def get_all_deadlines(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM deadlines ORDER BY id DESC").fetchall()
+    result = []
+    for r in rows:
+        u = conn.execute("SELECT * FROM users WHERE id = ?", (r["userId"],)).fetchone()
+        result.append({
+            "id": r["id"],
+            "title": r["title"],
+            "description": r["description"],
+            "startDate": r["startDate"],
+            "endDate": r["endDate"],
+            "createdDate": r["createdDate"],
+            "user": row_to_user(u) if u else {},
+        })
+    conn.close()
+    return ok(result, "Deadlines fetched")
+
+
+@app.post("/deadline/create/{userId}")
+def create_deadline(userId: int, body: CreateDeadlineRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    now_ms = int(time.time() * 1000)
+    cur = conn.execute(
+        "INSERT INTO deadlines (title, description, startDate, endDate, userId, createdDate) VALUES (?, ?, ?, ?, ?, ?)",
+        (body.title, body.description, body.startDate, body.endDate, userId, now_ms),
+    )
+    conn.commit()
+    r = conn.execute("SELECT * FROM deadlines WHERE id = ?", (cur.lastrowid,)).fetchone()
+    u = conn.execute("SELECT * FROM users WHERE id = ?", (userId,)).fetchone()
+    conn.close()
+    return ok({
+        "id": r["id"],
+        "title": r["title"],
+        "description": r["description"],
+        "startDate": r["startDate"],
+        "endDate": r["endDate"],
+        "createdDate": r["createdDate"],
+        "user": row_to_user(u) if u else {},
+    }, "Deadline created")
+
+
+@app.put("/deadline/update/{deadlineId}")
+def update_deadline(deadlineId: int, body: CreateDeadlineRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE deadlines SET title = ?, description = ?, startDate = ?, endDate = ? WHERE id = ?",
+        (body.title, body.description, body.startDate, body.endDate, deadlineId),
+    )
+    conn.commit()
+    r = conn.execute("SELECT * FROM deadlines WHERE id = ?", (deadlineId,)).fetchone()
+    if not r:
+        conn.close()
+        return err("Deadline not found", sts="404", include_content=False)
+    u = conn.execute("SELECT * FROM users WHERE id = ?", (r["userId"],)).fetchone()
+    conn.close()
+    return ok({
+        "id": r["id"],
+        "title": r["title"],
+        "description": r["description"],
+        "startDate": r["startDate"],
+        "endDate": r["endDate"],
+        "createdDate": r["createdDate"],
+        "user": row_to_user(u) if u else {},
+    }, "Deadline updated")
+
+
+@app.delete("/deadline/{deadlineId}")
+def delete_deadline(deadlineId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM deadlines WHERE id = ?", (deadlineId,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Deadline deleted")
+
+
+# ---------- Library Books ----------
+
+@app.get("/books/")
+def get_all_books(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM books ORDER BY id DESC").fetchall()
+    result = []
+    for r in rows:
+        u = conn.execute("SELECT * FROM users WHERE id = ?", (r["userId"],)).fetchone()
+        result.append({
+            "id": r["id"],
+            "title": r["title"],
+            "author": r["author"],
+            "publisher": r["publisher"],
+            "description": r["description"],
+            "bookLink": r["bookLink"],
+            "user": row_to_user(u) if u else {},
+        })
+    conn.close()
+    return ok(result, "Books fetched")
+
+
+@app.post("/books/create/{userId}")
+def create_book(userId: int, body: AddBookRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute(
+        "INSERT INTO books (title, author, publisher, description, bookLink, userId) VALUES (?, ?, ?, ?, ?, ?)",
+        (body.title, body.author, body.publisher, body.description, body.bookLink, userId),
+    )
+    conn.commit()
+    r = conn.execute("SELECT * FROM books WHERE id = ?", (cur.lastrowid,)).fetchone()
+    u = conn.execute("SELECT * FROM users WHERE id = ?", (userId,)).fetchone()
+    conn.close()
+    return ok({
+        "id": r["id"],
+        "title": r["title"],
+        "author": r["author"],
+        "publisher": r["publisher"],
+        "description": r["description"],
+        "bookLink": r["bookLink"],
+        "user": row_to_user(u) if u else {},
+    }, "Book added")
+
+
+@app.put("/books/update/{bookId}")
+def update_book(bookId: int, body: AddBookRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE books SET title = ?, author = ?, publisher = ?, description = ?, bookLink = ? WHERE id = ?",
+        (body.title, body.author, body.publisher, body.description, body.bookLink, bookId),
+    )
+    conn.commit()
+    r = conn.execute("SELECT * FROM books WHERE id = ?", (bookId,)).fetchone()
+    if not r:
+        conn.close()
+        return err("Book not found", sts="404", include_content=False)
+    u = conn.execute("SELECT * FROM users WHERE id = ?", (r["userId"],)).fetchone()
+    conn.close()
+    return ok({
+        "id": r["id"],
+        "title": r["title"],
+        "author": r["author"],
+        "publisher": r["publisher"],
+        "description": r["description"],
+        "bookLink": r["bookLink"],
+        "user": row_to_user(u) if u else {},
+    }, "Book updated")
+
+
+@app.delete("/books/{bookId}")
+def delete_book(bookId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM books WHERE id = ?", (bookId,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Book deleted")
+
+
+# ---------- Stores & Stocks ----------
+
+@app.get("/store/")
+def get_all_store(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT id, category, status FROM stores ORDER BY id").fetchall()
+    conn.close()
+    return ok([{"id": r["id"], "category": r["category"], "status": bool(r["status"])} for r in rows], "Stores fetched")
+
+
+@app.post("/store/add")
+def create_store(body: CreateStoreRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute("INSERT OR IGNORE INTO stores (category, status) VALUES (?, 1)", (body.category,))
+    conn.commit()
+    row = conn.execute("SELECT id, category, status FROM stores WHERE category = ?", (body.category,)).fetchone()
+    conn.close()
+    return ok({"id": row["id"], "category": row["category"], "status": bool(row["status"])}, "Store created")
+
+
+@app.put("/store/toggle-status")
+def toggle_store_status(category: str = Query(...), _: dict = Depends(require_auth)):
+    conn = get_connection()
+    row = conn.execute("SELECT id, status FROM stores WHERE category = ?", (category,)).fetchone()
+    if not row:
+        conn.execute("INSERT INTO stores (category, status) VALUES (?, 1)", (category,))
+        new_status = True
+    else:
+        new_status = not bool(row["status"])
+        conn.execute("UPDATE stores SET status = ? WHERE id = ?", (1 if new_status else 0, row["id"]))
+    conn.commit()
+    conn.close()
+    return ok("true" if new_status else "false", "Status toggled")
+
+
+@app.get("/store/status")
+def get_store_status(category: str = Query(...), _: dict = Depends(require_auth)):
+    conn = get_connection()
+    row = conn.execute("SELECT status FROM stores WHERE category = ?", (category,)).fetchone()
+    conn.close()
+    status_val = bool(row["status"]) if row else False
+    return ok("true" if status_val else "false", "Status fetched")
+
+
+@app.delete("/store/")
+def delete_store(category: str = Query(...), _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM stores WHERE category = ?", (category,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Store deleted")
+
+
+@app.get("/stock/")
+def get_all_stocks(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT id, title, description, price, status FROM stocks ORDER BY id DESC").fetchall()
+    conn.close()
+    return ok([{"id": r["id"], "title": r["title"], "description": r["description"], "price": r["price"], "status": bool(r["status"])} for r in rows], "Stocks fetched")
+
+
+@app.post("/stock/add")
+def add_stock(body: AddStockRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute("INSERT INTO stocks (title, description, price, status) VALUES (?, ?, ?, 1)", (body.title, body.description, body.price))
+    conn.commit()
+    r = conn.execute("SELECT id, title, description, price, status FROM stocks WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok({"id": r["id"], "title": r["title"], "description": r["description"], "price": r["price"], "status": bool(r["status"])}, "Stock added")
+
+
+@app.put("/stock/status/{stockId}")
+def update_stock_status(stockId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    r = conn.execute("SELECT status FROM stocks WHERE id = ?", (stockId,)).fetchone()
+    if not r:
+        conn.close()
+        return err("Stock not found")
+    new_status = 0 if r["status"] else 1
+    conn.execute("UPDATE stocks SET status = ? WHERE id = ?", (new_status, stockId))
+    conn.commit()
+    conn.close()
+    return ok("true" if new_status else "false", "Stock status updated")
+
+
+@app.delete("/stock/{stockId}")
+def delete_stock(stockId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM stocks WHERE id = ?", (stockId,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Stock deleted")
+
+
+# ---------- Timetables ----------
+
+@app.get("/timetable/category")
+def get_timetable_by_category(category: str = Query(...), _: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT id, title, description, category, downloadUrl FROM timetables WHERE category = ? ORDER BY id DESC", (category,)).fetchall()
+    conn.close()
+    return ok([dict(r) for r in rows], "Timetables fetched")
+
+
+@app.get("/timetable/details")
+def get_timetable_by_details(
+    year: int = Query(...),
+    department: int = Query(...),
+    batch: int = Query(...),
+    category: str = Query(...),
+    _: dict = Depends(require_auth),
+):
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT id, title, description, category, downloadUrl FROM timetables WHERE yearId = ? AND departmentId = ? AND batchId = ? AND category = ? ORDER BY id DESC",
+        (year, department, batch, category),
+    ).fetchall()
+    conn.close()
+    return ok([dict(r) for r in rows], "Timetables fetched")
+
+
+@app.post("/timetable/create")
+def create_timetable(
+    body: CreateTimeTableRequest,
+    year: int = Query(...),
+    department: int = Query(...),
+    batch: int = Query(...),
+    _: dict = Depends(require_auth),
+):
+    conn = get_connection()
+    cur = conn.execute(
+        "INSERT INTO timetables (title, description, category, downloadUrl, yearId, departmentId, batchId) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (body.title, body.description, body.category, body.downloadUrl, year, department, batch),
+    )
+    conn.commit()
+    r = conn.execute("SELECT id, title, description, category, downloadUrl FROM timetables WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok(dict(r), "Timetable created")
+
+
+@app.put("/timetable/update/{id}")
+def update_timetable(id: int, body: CreateTimeTableRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE timetables SET title = ?, description = ?, category = ?, downloadUrl = ? WHERE id = ?",
+        (body.title, body.description, body.category, body.downloadUrl, id),
+    )
+    conn.commit()
+    r = conn.execute("SELECT id, title, description, category, downloadUrl FROM timetables WHERE id = ?", (id,)).fetchone()
+    conn.close()
+    if not r:
+        return err("Timetable not found", sts="404", include_content=False)
+    return ok(dict(r), "Timetable updated")
+
+
+@app.delete("/timetable/{id}")
+def delete_timetable(id: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM timetables WHERE id = ?", (id,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Timetable deleted")
+
+
+# ---------- Lost & Found Reports ----------
+
+@app.get("/report/")
+def get_all_reports(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM reports ORDER BY id DESC").fetchall()
+    result = []
+    for r in rows:
+        st = conn.execute("SELECT * FROM users WHERE id = ?", (r["studentId"],)).fetchone()
+        result.append({
+            "id": r["id"],
+            "title": r["title"],
+            "description": r["description"],
+            "link": r["link"],
+            "status": r["status"],
+            "student": row_to_student(conn, st) if st else {},
+        })
+    conn.close()
+    return ok(result, "Reports fetched")
+
+
+@app.get("/report/student/{studentId}")
+def get_reports_by_student(studentId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM reports WHERE studentId = ? ORDER BY id DESC", (studentId,)).fetchall()
+    st = conn.execute("SELECT * FROM users WHERE id = ?", (studentId,)).fetchone()
+    student_obj = row_to_student(conn, st) if st else {}
+    result = [
+        {"id": r["id"], "title": r["title"], "description": r["description"], "link": r["link"], "status": r["status"], "student": student_obj}
+        for r in rows
+    ]
+    conn.close()
+    return ok(result, "Student reports fetched")
+
+
+@app.post("/report/create/{studentId}")
+def create_report(studentId: int, body: CreateLostReportRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute(
+        "INSERT INTO reports (title, description, link, status, studentId) VALUES (?, ?, ?, ?, ?)",
+        (body.title, body.description, body.link, body.status, studentId),
+    )
+    conn.commit()
+    r = conn.execute("SELECT id, title, description, link, status FROM reports WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok(dict(r), "Report created")
+
+
+@app.put("/report/update/{reportId}")
+def update_report(reportId: int, body: CreateLostReportRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute(
+        "UPDATE reports SET title = ?, description = ?, link = ?, status = ? WHERE id = ?",
+        (body.title, body.description, body.link, body.status, reportId),
+    )
+    conn.commit()
+    r = conn.execute("SELECT id, title, description, link, status FROM reports WHERE id = ?", (reportId,)).fetchone()
+    conn.close()
+    if not r:
+        return err("Report not found", sts="404", include_content=False)
+    return ok(dict(r), "Report updated")
+
+
+@app.delete("/report/{reportId}")
+def delete_report(reportId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM reports WHERE id = ?", (reportId,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Report deleted")
+
+
+# ---------- Hostel Admissions ----------
+
+@app.get("/admission/")
+def get_all_admissions(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM admissions ORDER BY id DESC").fetchall()
+    conn.close()
+    result = [
+        {
+            "id": r["id"],
+            "studentName": r["studentName"],
+            "studentPhoneNo": r["studentPhoneNo"],
+            "parentPhoneNo": r["parentPhoneNo"],
+            "address": r["address"],
+            "department": r["department"],
+            "year": r["year"],
+            "schoolPercentage": r["schoolPercentage"],
+            "diplomaPercentage": r["diplomaPercentage"],
+            "aadharLink": r["aadharLink"],
+            "enabled": bool(r["enabled"]),
+        }
+        for r in rows
+    ]
+    return ok(result, "Admissions fetched")
+
+
+@app.post("/admission/{studentId}")
+def add_admission(studentId: int, body: AddAdmissionRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute(
+        """
+        INSERT INTO admissions (studentId, studentName, studentPhoneNo, parentPhoneNo, address, department, year, schoolPercentage, diplomaPercentage, aadharLink, enabled)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        """,
+        (studentId, body.studentName, body.studentPhoneNo, body.parentPhoneNo, body.address, body.department, body.year, body.schoolPercentage, body.diplomaPercentage, body.aadharLink),
+    )
+    conn.commit()
+    r = conn.execute("SELECT * FROM admissions WHERE id = ?", (cur.lastrowid,)).fetchone()
+    conn.close()
+    return ok({
+        "id": r["id"],
+        "studentName": r["studentName"],
+        "studentPhoneNo": r["studentPhoneNo"],
+        "parentPhoneNo": r["parentPhoneNo"],
+        "address": r["address"],
+        "department": r["department"],
+        "year": r["year"],
+        "schoolPercentage": r["schoolPercentage"],
+        "diplomaPercentage": r["diplomaPercentage"],
+        "aadharLink": r["aadharLink"],
+        "enabled": bool(r["enabled"]),
+    }, "Admission submitted")
+
+
+@app.put("/admission/approve/{id}")
+def approve_admission(id: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    r = conn.execute("SELECT studentId FROM admissions WHERE id = ?", (id,)).fetchone()
+    if r:
+        conn.execute("UPDATE admissions SET enabled = 1 WHERE id = ?", (id,))
+        conn.execute("UPDATE users SET hostelAllowance = 1 WHERE id = ?", (r["studentId"],))
+        conn.commit()
+    conn.close()
+    return ok("APPROVED", "Admission approved")
+
+
+@app.put("/admission/reject/{id}")
+def reject_admission(id: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    r = conn.execute("SELECT studentId FROM admissions WHERE id = ?", (id,)).fetchone()
+    if r:
+        conn.execute("UPDATE admissions SET enabled = 0 WHERE id = ?", (id,))
+        conn.execute("UPDATE users SET hostelAllowance = 0 WHERE id = ?", (r["studentId"],))
+        conn.commit()
+    conn.close()
+    return ok("REJECTED", "Admission rejected")
+
+
+# ---------- Bonafide Certificates ----------
+
+@app.get("/bonafide/")
+def get_all_bonafide(_: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM bonafides ORDER BY id DESC").fetchall()
+    result = []
+    for r in rows:
+        st = conn.execute("SELECT * FROM users WHERE id = ?", (r["studentId"],)).fetchone()
+        result.append({
+            "id": r["id"],
+            "title": r["title"],
+            "description": r["description"],
+            "student": row_to_student(conn, st) if st else {},
+        })
+    conn.close()
+    return ok(result, "Bonafides fetched")
+
+
+@app.get("/bonafide/student/{studentId}")
+def get_bonafide_by_student(studentId: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM bonafides WHERE studentId = ? ORDER BY id DESC", (studentId,)).fetchall()
+    st = conn.execute("SELECT * FROM users WHERE id = ?", (studentId,)).fetchone()
+    student_obj = row_to_student(conn, st) if st else {}
+    result = [{"id": r["id"], "title": r["title"], "description": r["description"], "student": student_obj} for r in rows]
+    conn.close()
+    return ok(result, "Student bonafides fetched")
+
+
+@app.post("/bonafide/create/{studentId}")
+def create_bonafide(studentId: int, body: CreateBonafideRequest, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    cur = conn.execute("INSERT INTO bonafides (title, description, studentId) VALUES (?, ?, ?)", (body.title, body.description, studentId))
+    conn.commit()
+    r = conn.execute("SELECT * FROM bonafides WHERE id = ?", (cur.lastrowid,)).fetchone()
+    st = conn.execute("SELECT * FROM users WHERE id = ?", (studentId,)).fetchone()
+    student_obj = row_to_student(conn, st) if st else {}
+    conn.close()
+    return ok({"id": r["id"], "title": r["title"], "description": r["description"], "student": student_obj}, "Bonafide requested")
+
+
+@app.delete("/bonafide/{id}")
+def delete_bonafide(id: int, _: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("DELETE FROM bonafides WHERE id = ?", (id,))
+    conn.commit()
+    conn.close()
+    return ok("Deleted", "Bonafide deleted")
