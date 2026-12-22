@@ -11,7 +11,8 @@ object RetrofitInstance {
     private const val BASE_URL = BuildConfig.BASE_URL
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY // Log the full request and response body
+        level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
+        redactHeader("Authorization")
     }
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()

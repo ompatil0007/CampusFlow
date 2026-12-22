@@ -2,6 +2,8 @@ package com.taskease.collegeapp.Constants
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 
 object SharedPreferencesManager {
 
@@ -27,7 +29,14 @@ object SharedPreferencesManager {
     const val ENROLLMENT = "enrollment"
 
     private fun getSharedPreferences(context: Context): SharedPreferences {
-        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return try {
+            val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+            EncryptedSharedPreferences.create(context, PREF_NAME + "_enc", masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+        } catch (e: Exception) {
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        }
     }
 
     // Function to save a String value
