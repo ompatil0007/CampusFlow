@@ -189,6 +189,20 @@ def init_db() -> None:
         CREATE TABLE IF NOT EXISTS assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT DEFAULT '', subjectId INTEGER DEFAULT 0, departmentId INTEGER DEFAULT 0, dueDate TEXT NOT NULL, createdBy INTEGER DEFAULT 0);
         CREATE TABLE IF NOT EXISTS device_tokens (userId INTEGER PRIMARY KEY, token TEXT NOT NULL, updatedAt INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, userId INTEGER, action TEXT, detail TEXT, createdAt INTEGER);
+        CREATE TABLE IF NOT EXISTS erp_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            module TEXT NOT NULL,
+            ownerId INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL,
+            data TEXT NOT NULL DEFAULT '{}',
+            createdBy INTEGER NOT NULL,
+            createdAt INTEGER NOT NULL,
+            updatedAt INTEGER NOT NULL,
+            deletedAt INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_erp_module_owner ON erp_records(module, ownerId, deletedAt);
+        CREATE INDEX IF NOT EXISTS idx_erp_module_status ON erp_records(module, status, deletedAt);
         CREATE TABLE IF NOT EXISTS notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,

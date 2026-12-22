@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from database import get_connection, hash_password, init_db, verify_password
+from erp_modules import MODULES as ERP_MODULES
 
 JWT_SECRET = os.environ.get("CAMPUSFLOW_JWT_SECRET", "")
 if not JWT_SECRET:
@@ -1354,3 +1355,185 @@ def ux_home(auth: dict = Depends(require_auth)):
         "agentSuggestions": ["Next lecture?", "My attendance", "Assignments due", "Is the library open?"],
         "insights": insights,
     }, "Home")
+
+
+# ---------- Production ERP engine (declarative modules, RBAC, audit) ----------
+import json as _json
+
+class ErpRecordRequest(BaseModel):
+    title: str
+    status: Optional[str] = None
+    ownerId: Optional[int] = None
+    data: dict = {}
+
+def _erp_module(key: str) -> dict:
+    mod = ERP_MODULES.get(key)
+    if not mod:
+        raise HTTPException(status_code=404, detail="Unknown ERP module")
+    return mod
+
+def _erp_can(auth: dict, roles: list) -> bool:
+    return auth.get("role") in roles
+
+def _erp_validate(mod: dict, data: dict) -> dict:
+    clean = {}
+    for f in mod["fields"]:
+        v = data.get(f["name"])
+        if v in (None, ""):
+            if f["required"]:
+                raise HTTPException(status_code=422, detail=f"{f['label']} is required")
+            continue
+        if f["type"] == "number":
+            try: v = float(v)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"{f['label']} must be a number")
+            if v < 0:
+                raise HTTPException(status_code=422, detail=f"{f['label']} cannot be negative")
+        elif f["type"] == "select" and v not in f.get("options", []):
+            raise HTTPException(status_code=422, detail=f"Invalid {f['label']}")
+        elif f["type"] == "date":
+            import datetime
+            try: datetime.date.fromisoformat(str(v))
+            except ValueError:
+                raise HTTPException(status_code=422, detail=f"{f['label']} must be YYYY-MM-DD")
+        clean[f["name"]] = v
+    return clean
+
+def _erp_row(r) -> dict:
+    return {"id": r["id"], "module": r["module"], "ownerId": r["ownerId"],
+            "title": r["title"], "status": r["status"], "data": _json.loads(r["data"] or "{}"),
+            "createdBy": r["createdBy"], "createdAt": r["createdAt"], "updatedAt": r["updatedAt"]}
+
+def _erp_audit(conn, auth, action, detail):
+    conn.execute("INSERT INTO audit_log (userId, action, detail, createdAt) VALUES (?,?,?,?)",
+                 (int(auth["sub"]), action, detail[:500], int(time.time() * 1000)))
+
+def _erp_visible(auth: dict, mod: dict, owner_id: int) -> bool:
+    if not _erp_can(auth, mod["readRoles"]):
+        return False
+    if mod["ownerScoped"] and auth.get("role") == STUDENT and int(auth["sub"]) != owner_id:
+        return False
+    return True
+
+@app.get("/erp/modules")
+def erp_modules(q: str = Query(""), auth: dict = Depends(require_auth)):
+    q = q.strip().lower()
+    out = []
+    for mod in ERP_MODULES.values():
+        if not _erp_can(auth, mod["readRoles"]):
+            continue
+        if q and q not in (mod["title"] + " " + mod["description"] + " " + mod["key"]).lower():
+            continue
+        out.append({k: mod[k] for k in ("key", "title", "icon", "description", "fields", "statuses", "studentCreate")})
+    return ok(out, "ERP modules")
+
+@app.get("/erp/{module}/summary")
+def erp_summary(module: str, auth: dict = Depends(require_auth)):
+    mod = _erp_module(module)
+    if not _erp_can(auth, mod["readRoles"]):
+        raise HTTPException(status_code=403, detail="Insufficient role permissions")
+    conn = get_connection()
+    sql = "SELECT status, COUNT(*) c FROM erp_records WHERE module=? AND deletedAt IS NULL"
+    args: list = [module]
+    if mod["ownerScoped"] and auth.get("role") == STUDENT:
+        sql += " AND ownerId=?"; args.append(int(auth["sub"]))
+    rows = conn.execute(sql + " GROUP BY status", args).fetchall(); conn.close()
+    counts = {r["status"]: r["c"] for r in rows}
+    return ok({"module": module, "total": sum(counts.values()),
+               "byStatus": {s: counts.get(s, 0) for s in mod["statuses"]}}, "Summary")
+
+@app.get("/erp/{module}")
+def erp_list(module: str, q: str = Query(""), status: str = Query(""),
+             page: int = Query(1), page_size: int = Query(20),
+             auth: dict = Depends(require_auth)):
+    mod = _erp_module(module)
+    if not _erp_can(auth, mod["readRoles"]):
+        raise HTTPException(status_code=403, detail="Insufficient role permissions")
+    page = max(1, page); page_size = max(1, min(page_size, 100))
+    where = ["module=?", "deletedAt IS NULL"]; args: list = [module]
+    if mod["ownerScoped"] and auth.get("role") == STUDENT:
+        where.append("ownerId=?"); args.append(int(auth["sub"]))
+    if status:
+        if status not in mod["statuses"]:
+            raise HTTPException(status_code=422, detail="Invalid status")
+        where.append("status=?"); args.append(status)
+    if q.strip():
+        where.append("(title LIKE ? OR data LIKE ?)")
+        args += [f"%{q.strip()}%", f"%{q.strip()}%"]
+    conn = get_connection()
+    total = conn.execute(f"SELECT COUNT(*) FROM erp_records WHERE {' AND '.join(where)}", args).fetchone()[0]
+    rows = conn.execute(f"SELECT * FROM erp_records WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ? OFFSET ?",
+                        args + [page_size, (page - 1) * page_size]).fetchall()
+    conn.close()
+    return ok({"items": [_erp_row(r) for r in rows], "total": total,
+               "page": page, "pageSize": page_size}, mod["title"])
+
+@app.post("/erp/{module}")
+def erp_create(module: str, body: ErpRecordRequest, auth: dict = Depends(require_auth)):
+    mod = _erp_module(module)
+    is_student = auth.get("role") == STUDENT
+    if not _erp_can(auth, mod["writeRoles"]) and not (is_student and mod["studentCreate"]):
+        raise HTTPException(status_code=403, detail="Insufficient role permissions")
+    if not body.title.strip():
+        raise HTTPException(status_code=422, detail="Title is required")
+    status = body.status or mod["statuses"][0]
+    if status not in mod["statuses"]:
+        raise HTTPException(status_code=422, detail="Invalid status")
+    if is_student and status != mod["statuses"][0]:
+        raise HTTPException(status_code=403, detail="Students create records in the initial status only")
+    data = _erp_validate(mod, body.data or {})
+    owner = int(auth["sub"]) if is_student else int(body.ownerId or auth["sub"])
+    now = int(time.time() * 1000)
+    conn = get_connection()
+    cur = conn.execute("INSERT INTO erp_records (module,ownerId,title,status,data,createdBy,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?)",
+                       (module, owner, body.title.strip()[:200], status, _json.dumps(data), int(auth["sub"]), now, now))
+    _erp_audit(conn, auth, f"erp.{module}.create", f"record {cur.lastrowid} owner {owner}")
+    conn.commit(); rid = cur.lastrowid; conn.close()
+    return ok({"id": rid, "module": module, "status": status, "ownerId": owner}, f"{mod['title']} record created")
+
+@app.get("/erp/{module}/{record_id}")
+def erp_get(module: str, record_id: int, auth: dict = Depends(require_auth)):
+    mod = _erp_module(module)
+    conn = get_connection()
+    r = conn.execute("SELECT * FROM erp_records WHERE id=? AND module=? AND deletedAt IS NULL", (record_id, module)).fetchone()
+    conn.close()
+    if not r:
+        raise HTTPException(status_code=404, detail="Record not found")
+    if not _erp_visible(auth, mod, r["ownerId"]):
+        raise HTTPException(status_code=403, detail="Cannot access another user's data")
+    return ok(_erp_row(r), mod["title"])
+
+@app.put("/erp/{module}/{record_id}")
+def erp_update(module: str, record_id: int, body: ErpRecordRequest, auth: dict = Depends(require_auth)):
+    mod = _erp_module(module)
+    conn = get_connection()
+    r = conn.execute("SELECT * FROM erp_records WHERE id=? AND module=? AND deletedAt IS NULL", (record_id, module)).fetchone()
+    if not r:
+        conn.close(); raise HTTPException(status_code=404, detail="Record not found")
+    is_owner = int(auth["sub"]) == r["ownerId"]
+    if not _erp_can(auth, mod["writeRoles"]) and not (is_owner and mod["studentCreate"]):
+        conn.close(); raise HTTPException(status_code=403, detail="Insufficient role permissions")
+    status = body.status or r["status"]
+    if status not in mod["statuses"]:
+        conn.close(); raise HTTPException(status_code=422, detail="Invalid status")
+    if auth.get("role") == STUDENT and status != r["status"]:
+        conn.close(); raise HTTPException(status_code=403, detail="Only staff can change workflow status")
+    merged = {**_json.loads(r["data"] or "{}"), **(body.data or {})}
+    data = _erp_validate(mod, merged)
+    conn.execute("UPDATE erp_records SET title=?, status=?, data=?, updatedAt=? WHERE id=?",
+                 (body.title.strip()[:200] or r["title"], status, _json.dumps(data), int(time.time() * 1000), record_id))
+    _erp_audit(conn, auth, f"erp.{module}.update", f"record {record_id} status {status}")
+    conn.commit(); conn.close()
+    return ok({"id": record_id, "status": status}, f"{mod['title']} record updated")
+
+@app.delete("/erp/{module}/{record_id}")
+def erp_delete(module: str, record_id: int, auth: dict = Depends(require_role(SUPER, PRINCIPAL, OFFICE))):
+    _erp_module(module)
+    conn = get_connection()
+    cur = conn.execute("UPDATE erp_records SET deletedAt=? WHERE id=? AND module=? AND deletedAt IS NULL",
+                       (int(time.time() * 1000), record_id, module))
+    if cur.rowcount == 0:
+        conn.close(); raise HTTPException(status_code=404, detail="Record not found")
+    _erp_audit(conn, auth, f"erp.{module}.delete", f"record {record_id}")
+    conn.commit(); conn.close()
+    return ok("DELETED", "Record deleted")

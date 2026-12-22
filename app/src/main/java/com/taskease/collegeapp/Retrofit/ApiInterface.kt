@@ -17,6 +17,10 @@ import com.taskease.collegeapp.Model.Request.CreateTimeTableRequestModel
 import com.taskease.collegeapp.Model.Request.CreateUserRequestModel
 import com.taskease.collegeapp.Model.Request.CreateYearRequestModel
 import com.taskease.collegeapp.Model.Request.AgentQueryRequestModel
+import com.taskease.collegeapp.Model.Request.ErpRecordRequestModel
+import com.taskease.collegeapp.Model.Response.ErpCreateResponseModel
+import com.taskease.collegeapp.Model.Response.ErpModulesResponseModel
+import com.taskease.collegeapp.Model.Response.ErpRecordsResponseModel
 import com.taskease.collegeapp.Model.Request.LoginRequestModel
 import com.taskease.collegeapp.Model.Response.AddAdmissionResponseModel
 import com.taskease.collegeapp.Model.Response.AddBannerResponseModel
@@ -280,6 +284,15 @@ interface ApiInterface {
 
     @GET("ux/home")
     fun uxHome(@Header("Authorization") token: String): Call<UxHomeResponseModel>
+
+    @GET("erp/modules")
+    fun erpModules(@Header("Authorization") token: String, @Query("q") q: String): Call<ErpModulesResponseModel>
+
+    @GET("erp/{module}")
+    fun erpRecords(@Header("Authorization") token: String, @Path("module") module: String, @Query("q") q: String): Call<ErpRecordsResponseModel>
+
+    @POST("erp/{module}")
+    fun erpCreate(@Header("Authorization") token: String, @Path("module") module: String, @Body model: ErpRecordRequestModel): Call<ErpCreateResponseModel>
 
     @POST("agent/query")
     fun agentQuery(@Header("Authorization") token: String, @Body model: AgentQueryRequestModel): Call<AgentQueryResponseModel>

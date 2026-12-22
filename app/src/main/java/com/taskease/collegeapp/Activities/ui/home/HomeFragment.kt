@@ -20,6 +20,8 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.VERTICAL
+import android.content.Intent
+import com.taskease.collegeapp.Activities.Erp.ErpHubActivity
 import com.taskease.collegeapp.Activities.Co_operative.AddStockActivity
 import com.taskease.collegeapp.Activities.Co_operative.ShowStocksActivity
 import com.taskease.collegeapp.Activities.Faculty.Assignment.ShowAssignmentActivity
@@ -91,6 +93,7 @@ class HomeFragment : Fragment() {
         _binding = FragmentHomeBinding.inflate(inflater, container, false)
         val root: View = binding.root
 
+        binding.erpHubButton.setOnClickListener { startActivity(Intent(requireContext(), ErpHubActivity::class.java)) }
         bannerRecyclerView = binding.bannerRecyclerView
         bannerRecyclerView.layoutManager = LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false)
 
