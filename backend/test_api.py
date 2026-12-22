@@ -95,6 +95,15 @@ def run_tests() -> None:
         assert agent["CONTENT"]["intent"] == "attendance" and agent["CONTENT"]["grounded"]
         assert client.get("/agent/morning-brief", headers=student_hdr).json()["STS"] == "200"
 
+        # 9. Intelligent home UX: one role-aware call
+        home = client.get("/ux/home", headers=student_hdr).json()
+        assert home["STS"] == "200", home
+        hc = home["CONTENT"]
+        assert hc["greeting"] and hc["role"] == "ROLE_STUDENT" and "agent" in hc["quickActions"]
+        assert isinstance(hc["insights"], list) and hc["insights"]
+        assert set(hc["storesOpen"]) == {"LIB", "GODOWN", "HOSTEL"}
+        assert client.get("/ux/home").status_code == 401
+
     if _tmp_db.exists():
         _tmp_db.unlink()
     print("ALL_TESTS_PASSED")

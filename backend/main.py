@@ -1296,3 +1296,61 @@ def morning_brief(auth: dict = Depends(require_auth)):
     from agent.tools import today_lectures, attendance, assignments_due
     uid=int(auth["sub"])
     return ok({"lectures":today_lectures(uid),"attendance":attendance(uid),"assignmentsDue":assignments_due()}, "Morning brief")
+
+# ---------- Intelligent home UX (one call, role-aware, deterministic) ----------
+QUICK_ACTIONS = {
+    "ROLE_STUDENT": ["assignments", "notes", "attendance", "exam_schedule", "library", "agent"],
+    "ROLE_FACULTY": ["add_assignment", "add_attendance", "add_notes", "notice", "agent"],
+    "ROLE_PRINCIPLE": ["attendance_report", "workload_report", "deadlines", "notice", "agent"],
+    "ROLE_OFFICE": ["budgets", "deadlines", "bonafide", "agent"],
+    "ROLE_LIB": ["books", "store_toggle", "agent"],
+    "ROLE_COOPERATIVE": ["stock", "store_toggle", "agent"],
+    "ROLE_WARDEN": ["admissions", "penalty", "mess_bills", "maintenance", "agent"],
+    "ROLE_SUPER_ADMIN": ["users", "stores", "timetables", "banners", "agent"],
+}
+
+@app.get("/ux/home")
+def ux_home(auth: dict = Depends(require_auth)):
+    """Everything the home screen needs in one round-trip: greeting, today's
+    timeline, next lecture, attendance risk, due work, open stores, latest
+    notices, role quick-actions and plain-language insights. All computed
+    deterministically from structured data - no LLM, no invented numbers."""
+    import datetime
+    from agent.tools import today_lectures, attendance, assignments_due, store_status
+    uid = int(auth["sub"]); role = auth.get("role", "")
+    now = datetime.datetime.now()
+    greeting = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 17 else "Good evening"
+    lectures = today_lectures(uid)
+    now_hm = now.strftime("%H:%M")
+    next_lecture = next((l for l in lectures if str(l.get("startTime", "")) >= now_hm), None)
+    att = attendance(uid)
+    risk = [a for a in att if a["percentage"] < 75]
+    overall = round(sum(a["percentage"] for a in att) / len(att), 1) if att else None
+    due = assignments_due(7)
+    stores = {c: store_status(c)["open"] for c in ("LIB", "GODOWN", "HOSTEL")}
+    conn = get_connection()
+    notices = [dict(r) for r in conn.execute(
+        "SELECT id,title,description,category FROM spreadsheets WHERE category IN ('NOTICE','EVENT') ORDER BY id DESC LIMIT 3").fetchall()]
+    conn.close()
+    insights = []
+    if next_lecture:
+        insights.append(f"Next: {next_lecture['subject']} at {next_lecture['startTime']}" + (f" in {next_lecture['room']}" if next_lecture.get("room") else ""))
+    elif lectures:
+        insights.append("All of today's lectures are done.")
+    else:
+        insights.append("No lectures scheduled today.")
+    for a in risk[:2]:
+        insights.append(f"{a['subject']} attendance {a['percentage']}% - attend next {a['lecturesNeededFor75']} to reach 75%.")
+    if due:
+        insights.append(f"{len(due)} assignment(s) due this week: {due[0]['title']} ({due[0]['dueDate']}).")
+    if stores["LIB"]:
+        insights.append("Library is open now.")
+    return ok({
+        "greeting": greeting, "date": now.date().isoformat(), "role": role,
+        "todayLectures": lectures, "nextLecture": next_lecture,
+        "attendanceOverall": overall, "attendanceRisk": risk,
+        "assignmentsDue": due, "storesOpen": stores, "notices": notices,
+        "quickActions": QUICK_ACTIONS.get(role, ["agent"]),
+        "agentSuggestions": ["Next lecture?", "My attendance", "Assignments due", "Is the library open?"],
+        "insights": insights,
+    }, "Home")
