@@ -40,6 +40,7 @@ class DashboardAdapter(val context: Context,val list: List<DashboardItem>) : Rec
         holder.binding.apply {
             image.setImageResource(data.image)
             title.text = data.title
+            layout.contentDescription = data.title
             layout.setOnClickListener{
                 Constant.buttonAnimation(layout)
                 context.startActivity(Intent(context, data.activityClass))

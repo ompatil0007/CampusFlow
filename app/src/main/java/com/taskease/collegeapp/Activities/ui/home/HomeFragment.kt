@@ -1,6 +1,14 @@
 package com.taskease.collegeapp.Activities.ui.home
 
 import android.graphics.Color
+import android.widget.EditText
+import androidx.appcompat.app.AlertDialog
+import com.taskease.collegeapp.Model.Request.AgentQueryRequestModel
+import com.taskease.collegeapp.Model.Response.AgentQueryResponseModel
+import com.taskease.collegeapp.Model.Response.UxHomeResponseModel
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -201,9 +209,61 @@ class HomeFragment : Fragment() {
             binding.recyclerView.layoutManager = GridLayoutManager(context,2, VERTICAL,false)
             binding.recyclerView.adapter = DashboardAdapter(requireContext(),list)
         }
+        setupIntelligentHome()
         fetchBannerImages()
 
         return root
+    }
+
+    /** Intelligent home: local greeting instantly, then one /ux/home call
+     *  fills insights + today's timeline. Agent card asks /agent/query. */
+    private fun setupIntelligentHome() {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val greet = when { hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
+        val name = SharedPreferencesManager.getString(requireContext(), SharedPreferencesManager.FULLNAME, "")
+        binding.greeting.text = if (name.isNullOrBlank()) greet else "$greet, ${name.substringBefore(" ")}"
+        binding.todayDate.text = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Calendar.getInstance().time)
+        binding.agentCard.setOnClickListener { showAgentDialog() }
+        val token = SharedPreferencesManager.getString(requireContext(), SharedPreferencesManager.TOKEN)
+        RetrofitInstance.getInstance().uxHome(token).enqueue(object : Callback<UxHomeResponseModel> {
+            override fun onResponse(call: Call<UxHomeResponseModel>, response: Response<UxHomeResponseModel>) {
+                val c = response.body()?.CONTENT ?: return
+                if (_binding == null) return
+                c.insights?.takeIf { it.isNotEmpty() }?.let { binding.insightText.text = it.joinToString("\n") }
+                val lectures = c.todayLectures.orEmpty()
+                binding.timelineText.text = if (lectures.isEmpty()) getString(R.string.home_no_lectures)
+                    else lectures.joinToString("\n") { "●  ${it.startTime ?: ""}–${it.endTime ?: ""}   ${it.subject ?: ""}" + (it.room?.takeIf { r -> r.isNotBlank() }?.let { r -> "  ·  $r" } ?: "") }
+            }
+            override fun onFailure(call: Call<UxHomeResponseModel>, t: Throwable) { /* local greeting stays */ }
+        })
+    }
+
+    private fun showAgentDialog() {
+        val input = EditText(requireContext()).apply { hint = getString(R.string.home_agent_hint); setPadding(48, 32, 48, 32) }
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.home_agent_title)
+            .setMessage("Try: Next lecture? · My attendance · Assignments due · Is the library open?")
+            .setView(input)
+            .setPositiveButton(R.string.home_agent_ask) { _, _ -> askAgent(input.text.toString()) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun askAgent(query: String) {
+        if (query.isBlank()) return
+        val token = SharedPreferencesManager.getString(requireContext(), SharedPreferencesManager.TOKEN)
+        RetrofitInstance.getInstance().agentQuery(token, AgentQueryRequestModel(query))
+            .enqueue(object : Callback<AgentQueryResponseModel> {
+                override fun onResponse(call: Call<AgentQueryResponseModel>, response: Response<AgentQueryResponseModel>) {
+                    if (_binding == null) return
+                    val answer = response.body()?.CONTENT?.answer ?: "No answer yet. Try: next lecture, my attendance, assignments due."
+                    AlertDialog.Builder(requireContext()).setTitle(R.string.home_agent_title)
+                        .setMessage(answer).setPositiveButton(android.R.string.ok, null).show()
+                }
+                override fun onFailure(call: Call<AgentQueryResponseModel>, t: Throwable) {
+                    if (_binding != null) Constant.toast(requireContext(), "Agent unreachable - check connection")
+                }
+            })
     }
 
     private fun calToggleApi(category: String) {
@@ -292,12 +352,12 @@ class HomeFragment : Fragment() {
             if (data.CONTENT.toBoolean())
             {
                 binding.status.text = "Library is Open"
-                binding.status.setTextColor(Color.GREEN)
+                binding.status.setTextColor(requireContext().getColor(R.color.success))
             }
             else
             {
                 binding.status.text = "Library is Close"
-                binding.status.setTextColor(Color.RED)
+                binding.status.setTextColor(requireContext().getColor(R.color.colorError))
             }
         }
 
@@ -306,12 +366,12 @@ class HomeFragment : Fragment() {
             if (data.CONTENT.toBoolean())
             {
                 binding.status.text = "Godown is Open"
-                binding.status.setTextColor(Color.GREEN)
+                binding.status.setTextColor(requireContext().getColor(R.color.success))
             }
             else
             {
                 binding.status.text = "Godown is Close"
-                binding.status.setTextColor(Color.RED)
+                binding.status.setTextColor(requireContext().getColor(R.color.colorError))
             }
         }
 
@@ -320,12 +380,12 @@ class HomeFragment : Fragment() {
             if (data.CONTENT.toBoolean())
             {
                 binding.status.text = "Hostel is Open"
-                binding.status.setTextColor(Color.GREEN)
+                binding.status.setTextColor(requireContext().getColor(R.color.success))
             }
             else
             {
                 binding.status.text = "Hostel is Close"
-                binding.status.setTextColor(Color.RED)
+                binding.status.setTextColor(requireContext().getColor(R.color.colorError))
             }
         }
     }

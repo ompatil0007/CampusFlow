@@ -53,4 +53,18 @@
         <item>FOUND</item>
     </string-array>
 
+    <string name="home_greeting">Hello</string>
+    <string name="home_today">Today</string>
+    <string name="home_no_lectures">No lectures scheduled today. Enjoy the breathing room.</string>
+    <string name="home_agent_title">Ask CampusFlow</string>
+    <string name="home_agent_subtitle">Next lecture, attendance, due work, library - ask in plain words.</string>
+    <string name="home_agent_hint">e.g. My attendance</string>
+    <string name="home_agent_ask">Ask</string>
+    <string name="home_quick_actions">Quick actions</string>
+    <string name="home_insights">For you</string>
+    <string name="empty_title">Nothing here yet</string>
+    <string name="empty_subtitle">When something is added, it will show up here.</string>
+    <string name="login_welcome">Welcome back</string>
+    <string name="login_subtitle">Your campus, in flow.</string>
+    <string name="signup">Create account</string>
 </resources>

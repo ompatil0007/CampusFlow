@@ -16,6 +16,7 @@ import com.taskease.collegeapp.Model.Request.CreateStudentRequestModel
 import com.taskease.collegeapp.Model.Request.CreateTimeTableRequestModel
 import com.taskease.collegeapp.Model.Request.CreateUserRequestModel
 import com.taskease.collegeapp.Model.Request.CreateYearRequestModel
+import com.taskease.collegeapp.Model.Request.AgentQueryRequestModel
 import com.taskease.collegeapp.Model.Request.LoginRequestModel
 import com.taskease.collegeapp.Model.Response.AddAdmissionResponseModel
 import com.taskease.collegeapp.Model.Response.AddBannerResponseModel
@@ -42,7 +43,9 @@ import com.taskease.collegeapp.Model.Response.GetAllStocksResponseModel
 import com.taskease.collegeapp.Model.Response.GetAllStoreResponseModel
 import com.taskease.collegeapp.Model.Response.GetAllUsersResponseModel
 import com.taskease.collegeapp.Model.Response.GetAllYearResponseModel
+import com.taskease.collegeapp.Model.Response.AgentQueryResponseModel
 import com.taskease.collegeapp.Model.Response.LoginResponseModel
+import com.taskease.collegeapp.Model.Response.UxHomeResponseModel
 import com.taskease.collegeapp.Model.Response.ShowAllAdmissionResponseModel
 import com.taskease.collegeapp.Model.Response.SingleSpreadSheetResponseModel
 import com.taskease.collegeapp.Model.Response.SpreadSheetResponseModel
@@ -274,6 +277,12 @@ interface ApiInterface {
 
     @POST("auth/validate-otp")
     fun validateOTP(@Query("email") email : String , @Query("otp") otp : String) : Call<UniversalResponseModel>
+
+    @GET("ux/home")
+    fun uxHome(@Header("Authorization") token: String): Call<UxHomeResponseModel>
+
+    @POST("agent/query")
+    fun agentQuery(@Header("Authorization") token: String, @Body model: AgentQueryRequestModel): Call<AgentQueryResponseModel>
 
     @PUT("auth/changePassword")
     fun changePassword(@Query("email") email : String , @Query("password") password : String) : Call<UniversalResponseModel>

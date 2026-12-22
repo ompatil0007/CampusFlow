@@ -1,55 +1,76 @@
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/colorBackground" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/bannerRecyclerView"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"/>
+        <!-- Gradient greeting hero -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:background="@drawable/bg_gradient_hero" android:orientation="vertical" android:padding="20dp">
+            <TextView android:id="@+id/greeting" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/home_greeting" android:textColor="@color/white"
+                android:textSize="24sp" android:textStyle="bold" />
+            <TextView android:id="@+id/todayDate" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:textColor="#E0E7FF" android:textSize="14sp" />
+            <TextView android:id="@+id/insightText" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:lineSpacingMultiplier="1.2"
+                android:textColor="@color/white" android:textSize="15sp" />
+        </LinearLayout>
 
+        <!-- Agent entry -->
+        <com.google.android.material.card.MaterialCardView android:id="@+id/agentCard"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp" android:clickable="true" android:focusable="true"
+            android:minHeight="72dp" app:cardBackgroundColor="@color/colorPrimaryContainer">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:orientation="horizontal" android:padding="16dp">
+                <TextView android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/bg_chip_soft"
+                    android:gravity="center" android:text="✦" android:textColor="@color/colorPrimary" android:textSize="24sp"
+                    android:importantForAccessibility="no" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/home_agent_title" android:textColor="@color/colorOnPrimaryContainer"
+                        android:textSize="17sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="@string/home_agent_subtitle" android:textColor="@color/colorOnPrimaryContainer" android:textSize="13sp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="›"
+                    android:textColor="@color/colorOnPrimaryContainer" android:textSize="28sp" android:importantForAccessibility="no" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-    <LinearLayout
-        android:id="@+id/layout"
-        android:layout_below="@id/bannerRecyclerView"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:visibility="gone"
-        android:orientation="horizontal">
+        <!-- Today timeline -->
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+            android:text="@string/home_today" style="@style/Text.CampusFlow.Title" android:textSize="18sp" />
+        <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp">
+            <TextView android:id="@+id/timelineText" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.35" android:padding="16dp"
+                android:text="@string/home_no_lectures" android:textColor="@color/colorOnSurface" android:textSize="15sp" />
+        </com.google.android.material.card.MaterialCardView>
 
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/bannerRecyclerView"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp"
+            android:clipToPadding="false" />
 
-        <androidx.appcompat.widget.AppCompatButton
-            android:id="@+id/toggle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:backgroundTint="@color/primary"
-            android:textColor="@color/white"
-            android:layout_margin="10dp"
-            android:text="Open / Close "/>
+        <!-- Store open/close (lib/co-op/warden) -->
+        <LinearLayout android:id="@+id/layout" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:gravity="center_vertical" android:orientation="horizontal"
+            android:visibility="gone">
+            <com.google.android.material.button.MaterialButton android:id="@+id/toggle"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp"
+                android:text="Open / Close" />
+            <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="12dp" android:text="Status" android:textSize="16sp" android:textStyle="bold" />
+        </LinearLayout>
 
-
-        <TextView
-            android:id="@+id/status"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textColor="@color/black"
-            android:textStyle="bold"
-            android:text="Status"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:textSize="21sp"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="20dp"
+            android:text="@string/home_quick_actions" style="@style/Text.CampusFlow.Title" android:textSize="18sp" />
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/recyclerView"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" android:clipToPadding="false" android:nestedScrollingEnabled="false" />
     </LinearLayout>
-
-
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/recyclerView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_below="@+id/layout"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent" />
-
-</RelativeLayout>
+</androidx.core.widget.NestedScrollView>

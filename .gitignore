@@ -18,3 +18,4 @@ backend/*.db
 google-services.json
 *.keystore
 *.jks
+__pycache__/
