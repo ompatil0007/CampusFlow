@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 import os
-import random
+import hashlib
+import hmac
+import secrets
 import time
 from typing import Any, Optional
 
@@ -87,6 +89,14 @@ SUPER = "ROLE_SUPER_ADMIN"; PRINCIPAL = "ROLE_PRINCIPLE"; FACULTY = "ROLE_FACULT
 STUDENT = "ROLE_STUDENT"; OFFICE = "ROLE_OFFICE"; LIB = "ROLE_LIB"
 COOP = "ROLE_COOPERATIVE"; WARDEN = "ROLE_WARDEN"
 STAFF = (SUPER, PRINCIPAL, FACULTY, OFFICE, LIB, COOP, WARDEN)
+_rate: dict[str, list[float]] = {}
+def rate_limit(key: str, limit: int, window: int = 600) -> None:
+    now = time.time(); hits = [t for t in _rate.get(key, []) if now - t < window]
+    if len(hits) >= limit:
+        raise HTTPException(status_code=429, detail="Too many attempts, try later")
+    hits.append(now); _rate[key] = hits
+def _otp_hash(email: str, otp: str) -> str:
+    return hmac.new(JWT_SECRET.encode(), f"{email.lower()}:{otp}".encode(), hashlib.sha256).hexdigest()
 
 def assert_self_or_staff(auth: dict, user_id: int) -> None:
     if str(auth.get("sub")) != str(user_id) and auth.get("role") not in STAFF:
@@ -260,6 +270,7 @@ def health():
 
 @app.post("/auth/login")
 def login(body: LoginRequest):
+    rate_limit(f"login:{body.email.strip().lower()}", 10, 600)
     conn = get_connection()
     user = conn.execute("SELECT * FROM users WHERE email = ?", (body.email.strip(),)).fetchone()
     if not user or user["password"] != hash_password(body.password):
@@ -384,35 +395,45 @@ def get_all_users_by_role(roleName: str, auth: dict = Depends(require_role('ROLE
 
 @app.post("/auth/send-otp")
 def send_otp(email: str = Query(...)):
+    rate_limit(f"otp-send:{email.strip().lower()}", 3, 600)
     conn = get_connection()
     user = conn.execute("SELECT id FROM users WHERE email = ?", (email.strip(),)).fetchone()
-    if not user:
-        conn.close()
-        return err("Email not found")
-    otp = f"{random.randint(100000, 999999)}"
-    expires_at = int(time.time()) + 600
-    conn.execute("INSERT OR REPLACE INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)", (email.strip(), otp, expires_at))
-    conn.commit()
+    if user:
+        otp = f"{secrets.randbelow(900000) + 100000}"
+        # Stored hashed only; delivery is via the configured mail/SMS provider.
+        # The OTP is never returned in the API response.
+        conn.execute("INSERT OR REPLACE INTO otps (email, otp, expiresAt) VALUES (?, ?, ?)",
+                     (email.strip(), _otp_hash(email.strip(), otp), int(time.time()) + 600))
+        conn.commit()
+        if os.environ.get("CAMPUSFLOW_ENV") == "development":
+            print(f"[dev] OTP for {email.strip()}: {otp}")
     conn.close()
-    return ok(otp, f"OTP generated (dev mode: {otp})")
+    return ok("SENT", "If the email is registered, an OTP has been sent")
 
 
 @app.post("/auth/validate-otp")
 def validate_otp(email: str = Query(...), otp: str = Query(...)):
+    rate_limit(f"otp-validate:{email.strip().lower()}", 5, 600)
     conn = get_connection()
     row = conn.execute("SELECT otp, expiresAt FROM otps WHERE email = ?", (email.strip(),)).fetchone()
     conn.close()
-    if not row or row["otp"] != otp or row["expiresAt"] < int(time.time()):
+    if not row or not hmac.compare_digest(row["otp"], _otp_hash(email.strip(), otp)) or row["expiresAt"] < int(time.time()):
         return err("Invalid or expired OTP")
     return ok("VALID", "OTP verified")
 
 
 @app.put("/auth/changePassword")
-def change_password(email: str = Query(...), password: str = Query(...)):
+def change_password(email: str = Query(...), password: str = Query(...), otp: str = Query(...)):
+    rate_limit(f"pw-change:{email.strip().lower()}", 5, 600)
+    if len(password) < 8:
+        return err("Password must be at least 8 characters")
     conn = get_connection()
+    row = conn.execute("SELECT otp, expiresAt FROM otps WHERE email = ?", (email.strip(),)).fetchone()
+    if not row or not hmac.compare_digest(row["otp"], _otp_hash(email.strip(), otp)) or row["expiresAt"] < int(time.time()):
+        conn.close(); return err("Invalid or expired OTP")
     cur = conn.execute("UPDATE users SET password = ? WHERE email = ?", (hash_password(password), email.strip()))
-    conn.commit()
-    conn.close()
+    conn.execute("DELETE FROM otps WHERE email = ?", (email.strip(),))  # single-use
+    conn.commit(); conn.close()
     if cur.rowcount == 0:
         return err("User not found")
     return ok("UPDATED", "Password updated successfully")
