@@ -64,7 +64,7 @@ dependencies {
     // Network
     debugImplementation("com.squareup.okhttp3:logging-interceptor:5.0.0-alpha.11")
     releaseImplementation("com.squareup.okhttp3:logging-interceptor:5.0.0-alpha.11")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.security:security-crypto:1.1.0")
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
 
