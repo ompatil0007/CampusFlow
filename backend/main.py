@@ -11,9 +11,13 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from database import get_connection, hash_password, init_db
+from database import get_connection, hash_password, init_db, verify_password
 
-JWT_SECRET = os.environ.get("CAMPUSFLOW_JWT_SECRET", "campusflow-local-dev-secret-change-in-prod")
+JWT_SECRET = os.environ.get("CAMPUSFLOW_JWT_SECRET", "")
+if not JWT_SECRET:
+    if os.environ.get("CAMPUSFLOW_ENV") == "production":
+        raise RuntimeError("CAMPUSFLOW_JWT_SECRET must be set in production")
+    JWT_SECRET = "campusflow-local-dev-only-secret"
 JWT_ALGORITHM = "HS256"
 
 
@@ -25,13 +29,18 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="CampusFlow Local API", version="1.0.0", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+_origins = [o.strip() for o in os.environ.get("CAMPUSFLOW_CORS_ORIGINS", "http://127.0.0.1:8080,http://localhost:8080").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_credentials=False,
+                   allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 def ok(content: Any = None, msg: str = "Success", include_content: bool = True) -> dict:
@@ -273,10 +282,12 @@ def login(body: LoginRequest):
     rate_limit(f"login:{body.email.strip().lower()}", 10, 600)
     conn = get_connection()
     user = conn.execute("SELECT * FROM users WHERE email = ?", (body.email.strip(),)).fetchone()
-    if not user or user["password"] != hash_password(body.password):
+    if not user or not verify_password(body.password, user["password"]):
         conn.close()
         return err("Invalid email or password", sts="401", content=None, include_content=False)
 
+    if not user["password"].startswith("pbkdf2_sha256$"):
+        conn.execute("UPDATE users SET password = ? WHERE id = ?", (hash_password(body.password), user["id"])); conn.commit()
     dept = conn.execute("SELECT name FROM departments WHERE id = ?", (user["departmentId"],)).fetchone()
     yr = conn.execute("SELECT year FROM years WHERE id = ?", (user["yearId"],)).fetchone()
     batch = conn.execute("SELECT batchName FROM batches WHERE id = ?", (user["batchId"],)).fetchone()
@@ -302,6 +313,8 @@ def login(body: LoginRequest):
 
 
 def register_staff_user(body: CreateUserRequest, role_name: str, designation: str, department_id: int = 0) -> dict:
+    if len(body.password) < 8:
+        return err('Password must be at least 8 characters', include_content=False)
     conn = get_connection()
     existing = conn.execute("SELECT id FROM users WHERE email = ?", (body.email.strip(),)).fetchone()
     if existing:

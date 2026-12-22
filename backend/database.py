@@ -1,4 +1,6 @@
 import hashlib
+import hmac
+import secrets
 import os
 import sqlite3
 import time
@@ -8,7 +10,20 @@ DB_PATH = Path(os.environ.get("CAMPUSFLOW_DB_PATH", Path(__file__).parent / "cam
 
 
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000)
+    return f"pbkdf2_sha256$310000${salt.hex()}${dk.hex()}"
+
+def verify_password(password: str, stored: str) -> bool:
+    if stored.startswith("pbkdf2_sha256$"):
+        try:
+            _, iters, salt_hex, hash_hex = stored.split("$")
+            dk = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), int(iters))
+            return hmac.compare_digest(dk.hex(), hash_hex)
+        except Exception:
+            return False
+    # Legacy unsalted SHA-256 (migrated on next successful login)
+    return hmac.compare_digest(hashlib.sha256(password.encode()).hexdigest(), stored)
 
 
 def get_connection() -> sqlite3.Connection:
