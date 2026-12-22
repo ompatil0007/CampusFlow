@@ -220,3 +220,13 @@ RBAC on every write endpoint, ownership checks, PBKDF2 passwords (legacy hashes 
 Material 3 design system — indigo/teal/amber tokens (`values/colors.xml` + `values-night/` for **system dark mode**), 12/20/28dp shape scale, themed cards/buttons/inputs, gradient hero. Home is now a **today timeline**: time-aware greeting, plain-language insights, today's lectures, and an **Ask CampusFlow** agent entry — all fed by one role-aware backend call, `GET /ux/home` (next lecture, attendance risk vs 75%, assignments due, open stores, latest notices, quick actions per role). Friendly empty states everywhere, 48dp touch targets, accessible card labels.
 
 > 📸 Screenshots: capture Home (light + dark), Ask CampusFlow, and Login from Android Studio/device and drop them in `docs/screenshots/` — placeholders pending a device run.
+
+---
+
+## 🏫 ERP Modules (17)
+
+Production-grade, declarative ERP engine (`backend/erp_modules.py`): every module gets validated CRUD, workflow statuses, RBAC + student ownership scoping, search/pagination, soft delete, audit log and summary endpoints, plus an Android ERP hub tile with generated forms — no copy-pasted endpoint code.
+
+**Modules:** Academics · Accounts · Assignment · Certificate · Event · Examination · Feedback · Grievance · Hostel · My Time Table · No Dues · PTG · Project Monitoring · Quiz · Registration · Resource Sharing · Transport — with multi-token **Search Module** (title-ranked, matches fields/statuses).
+
+Tests: `cd backend && python test_erp.py` → `ERP_TESTS_PASSED 17`.
