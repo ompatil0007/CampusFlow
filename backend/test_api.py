@@ -72,11 +72,28 @@ def run_tests() -> None:
         assert len(client.get("/admission/", headers=admin_hdr).json()["CONTENT"]) >= 1
         assert len(client.get("/bonafide/", headers=admin_hdr).json()["CONTENT"]) >= 1
 
-        # 6. OTP flow
+        # 6. OTP flow: OTP must never be returned; wrong OTP rejected
         otp_resp = client.post("/auth/send-otp?email=student@campusflow.edu").json()
-        assert otp_resp["STS"] == "200"
-        otp = otp_resp["CONTENT"]
-        assert client.post(f"/auth/validate-otp?email=student@campusflow.edu&otp={otp}").json()["STS"] == "200"
+        assert otp_resp["STS"] == "200" and otp_resp["CONTENT"] == "SENT"
+        assert client.post("/auth/validate-otp?email=student@campusflow.edu&otp=000000").json()["STS"] != "200"
+        assert client.put("/auth/changePassword?email=student@campusflow.edu&password=Hacked@123&otp=000000").json()["STS"] != "200"
+
+        # 7. RBAC: student cannot do admin/staff writes or read admissions
+        assert client.post("/department/create", headers=student_hdr, json={"name":"Hack","description":"x"}).status_code == 403
+        assert client.delete("/banner/1", headers=student_hdr).status_code == 403
+        assert client.get("/admission/", headers=student_hdr).status_code == 403
+        assert client.post("/auth/super/register", json={"email":"evil@x.com","fullName":"E","password":"Pass@12345"}).status_code in (401,403)
+        assert client.post("/student/create/1/1/1", json={"email":"evil2@x.com","enrollment":"1","fullName":"E","password":"Pass@12345"}).status_code in (401,403)
+        assert client.get("/banner/").status_code == 401
+        # ownership: student cannot read another student's bonafide
+        assert client.get("/bonafide/student/999", headers=student_hdr).status_code == 403
+
+        # 8. Structured academic + agent
+        assert client.get("/academic/attendance/me", headers=student_hdr).json()["STS"] == "200"
+        assert client.get("/academic/today", headers=student_hdr).json()["STS"] == "200"
+        agent = client.post("/agent/query", headers=student_hdr, json={"query":"my attendance"}).json()
+        assert agent["CONTENT"]["intent"] == "attendance" and agent["CONTENT"]["grounded"]
+        assert client.get("/agent/morning-brief", headers=student_hdr).json()["STS"] == "200"
 
     if _tmp_db.exists():
         _tmp_db.unlink()
