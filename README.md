@@ -212,3 +212,11 @@ Then build a release or debug APK (`.\gradlew.bat assembleRelease` or `assembleD
 ## 🔐 Security (Dec 2026 hardening)
 
 RBAC on every write endpoint, ownership checks, PBKDF2 passwords (legacy hashes migrated on login), hashed single-use OTP, auth rate limiting, restricted CORS, security headers, EncryptedSharedPreferences, no BODY logging in release, cleartext off (loopback dev only), R8/minify, backup excluded. Production requires `CAMPUSFLOW_ENV=production` + `CAMPUSFLOW_JWT_SECRET` (see `backend/.env.example`). Tests: `cd backend && python test_api.py` → `ALL_TESTS_PASSED` (8-role login, RBAC/OTP/ownership attacks, agent).
+
+---
+
+## 🎨 Design & Intelligent UX (Dec 2026 redesign)
+
+Material 3 design system — indigo/teal/amber tokens (`values/colors.xml` + `values-night/` for **system dark mode**), 12/20/28dp shape scale, themed cards/buttons/inputs, gradient hero. Home is now a **today timeline**: time-aware greeting, plain-language insights, today's lectures, and an **Ask CampusFlow** agent entry — all fed by one role-aware backend call, `GET /ux/home` (next lecture, attendance risk vs 75%, assignments due, open stores, latest notices, quick actions per role). Friendly empty states everywhere, 48dp touch targets, accessible card labels.
+
+> 📸 Screenshots: capture Home (light + dark), Ask CampusFlow, and Login from Android Studio/device and drop them in `docs/screenshots/` — placeholders pending a device run.
