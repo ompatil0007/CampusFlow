@@ -936,7 +936,7 @@ def create_timetable(
     year: int = Query(...),
     department: int = Query(...),
     batch: int = Query(...),
-    _: dict = Depends(require_auth),
+    auth: dict = Depends(require_role('ROLE_SUPER_ADMIN')),
 ):
     conn = get_connection()
     cur = conn.execute(
