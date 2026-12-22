@@ -45,8 +45,10 @@ CampusFlow dynamically renders a role-specific dashboard (`HomeFragment.kt`) upo
 | `ROLE_WARDEN` | **Hostel Warden** | Toggle **Hostel Admission** status (`HOSTEL`), approve/reject hostel admission applications, and upload mess menus, hostel attendance, maintenance logs, and penalties |
 
 ### Cross-Cutting Capabilities
-- **JWT Authentication & Session Persistence:** Token-based auth (`HS256`) stored securely in `SharedPreferencesManager`.
-- **OTP Password Recovery:** Email OTP generation, validation, and password reset (`/auth/send-otp`, `/auth/validate-otp`, `/auth/changePassword`).
+- **JWT Authentication & Session Persistence:** Token-based auth (`HS256`, server-side RBAC + ownership checks) stored in EncryptedSharedPreferences.
+- **OTP Password Recovery:** Hashed, single-use, rate-limited OTP; never returned by the API; password change requires a valid OTP.
+- **CampusFlow Agent (new):** deterministic, zero-budget campus assistant — `POST /agent/query` ("next lecture", "my attendance", "assignments due", "library open?") and `GET /agent/morning-brief`. Math/dates are code, answers cite source rows, unknown questions say so.
+- **Structured academic core (new):** subjects, lecture slots, per-subject attendance with 75% calculator, assignments with due dates (`/academic/*`) — the data layer the agent runs on.
 - **Push Notifications & Media:** Firebase Cloud Messaging (`MyFirebaseMessagingService`) and Firebase Storage integration.
 
 ---
@@ -158,7 +160,7 @@ Then build and install the APK in another terminal (or click **Run** in Android 
 1. In `app/build.gradle.kts`, change `BASE_URL` to `"http://10.0.2.2:8080/"`.
 2. Start your emulator and run `.\gradlew.bat installDebug` (or click **Run** in Android Studio).
 
-### 🔑 Seeded Demo Accounts (Password for all: `Pass@123`)
+### 🔑 Seeded Demo Accounts — LOCAL DEV ONLY, never host this DB (Password for all: `Pass@123`)
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
@@ -204,3 +206,9 @@ Update `BASE_URL` in `app/build.gradle.kts`:
 buildConfigField("String", "BASE_URL", "\"https://your-campusflow-domain.com/\"")
 ```
 Then build a release or debug APK (`.\gradlew.bat assembleRelease` or `assembleDebug`).
+
+---
+
+## 🔐 Security (Dec 2026 hardening)
+
+RBAC on every write endpoint, ownership checks, PBKDF2 passwords (legacy hashes migrated on login), hashed single-use OTP, auth rate limiting, restricted CORS, security headers, EncryptedSharedPreferences, no BODY logging in release, cleartext off (loopback dev only), R8/minify, backup excluded. Production requires `CAMPUSFLOW_ENV=production` + `CAMPUSFLOW_JWT_SECRET` (see `backend/.env.example`). Tests: `cd backend && python test_api.py` → `ALL_TESTS_PASSED` (8-role login, RBAC/OTP/ownership attacks, agent).

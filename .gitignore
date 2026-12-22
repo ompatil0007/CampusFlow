@@ -12,3 +12,9 @@ local.properties
 backend/.venv/
 backend/__pycache__/
 backend/*.db
+.env
+*.env
+!backend/.env.example
+google-services.json
+*.keystore
+*.jks
