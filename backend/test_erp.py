@@ -5,7 +5,7 @@ if _tmp.exists(): _tmp.unlink()
 os.environ["CAMPUSFLOW_DB_PATH"]=str(_tmp)
 from fastapi.testclient import TestClient
 from main import app
-EXPECTED=["registration","quiz","project-monitoring","ptg","no-dues","my-timetable","hostel","grievance","feedback","examination","event","certificate","assignment","accounts","academics",]
+EXPECTED=["resource-sharing","registration","quiz","project-monitoring","ptg","no-dues","my-timetable","hostel","grievance","feedback","examination","event","certificate","assignment","accounts","academics",]
 def run():
     with TestClient(app) as c:
         def hdr(email):
