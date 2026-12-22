@@ -1283,3 +1283,16 @@ def register_device_token(token: str = Query(...), auth: dict = Depends(require_
     conn.execute("INSERT INTO device_tokens (userId,token,updatedAt) VALUES (?,?,?) ON CONFLICT(userId) DO UPDATE SET token=excluded.token,updatedAt=excluded.updatedAt",
         (int(auth["sub"]), token, int(time.time()*1000)))
     conn.commit(); conn.close(); return ok("REGISTERED", "Device token registered")
+
+# ---------- CampusFlow Agent (deterministic tools, zero-budget) ----------
+class AgentQuery(BaseModel):
+    query: str
+@app.post("/agent/query")
+def agent_query(body: AgentQuery, auth: dict = Depends(require_auth)):
+    from agent.tools import answer
+    return ok(answer(body.query[:500], int(auth["sub"])), "Agent answer")
+@app.get("/agent/morning-brief")
+def morning_brief(auth: dict = Depends(require_auth)):
+    from agent.tools import today_lectures, attendance, assignments_due
+    uid=int(auth["sub"])
+    return ok({"lectures":today_lectures(uid),"attendance":attendance(uid),"assignmentsDue":assignments_due()}, "Morning brief")
