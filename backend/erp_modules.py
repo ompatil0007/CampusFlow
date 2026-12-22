@@ -30,3 +30,5 @@ def _m(key, title, icon, description, fields, statuses, read, write,
 MODULES: dict = {}
 
 MODULES["academics"] = _m("academics", "Academics", "🎓", "Subjects, credits, semester progress and grades.", [_f('subject','Subject',required=True),_f('semester','Semester','select',True,['Sem 1','Sem 2','Sem 3','Sem 4','Sem 5','Sem 6','Sem 7','Sem 8']),_f('credits','Credits','number'),_f('grade','Grade')], ["ENROLLED","COMPLETED","DROPPED"], ALL, [SUPER,FACULTY,OFFICE], owner_scoped=True, student_create=False)
+
+MODULES["accounts"] = _m("accounts", "Accounts", "🧾", "Fees, dues, receipts and payment status.", [_f('feeType','Fee type','select',True,['Tuition','Exam','Hostel','Transport','Other']),_f('amount','Amount (INR)','number',True),_f('paidAmount','Paid amount (INR)','number'),_f('dueDate','Due date','date')], ["PENDING","PARTIAL","PAID","OVERDUE"], [SUPER,PRINCIPAL,OFFICE,STUDENT], [SUPER,OFFICE], owner_scoped=True, student_create=False)
