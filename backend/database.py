@@ -183,6 +183,12 @@ def init_db() -> None:
             expiresAt INTEGER NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS subjects (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, code TEXT DEFAULT '', departmentId INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS lecture_slots (id INTEGER PRIMARY KEY AUTOINCREMENT, subjectId INTEGER NOT NULL REFERENCES subjects(id), facultyId INTEGER DEFAULT 0, departmentId INTEGER DEFAULT 0, yearId INTEGER DEFAULT 0, batchId INTEGER DEFAULT 0, dayOfWeek INTEGER NOT NULL CHECK(dayOfWeek BETWEEN 0 AND 6), startTime TEXT NOT NULL, endTime TEXT NOT NULL, room TEXT DEFAULT '');
+        CREATE TABLE IF NOT EXISTS attendance_records (id INTEGER PRIMARY KEY AUTOINCREMENT, studentId INTEGER NOT NULL, subjectId INTEGER NOT NULL, present INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, UNIQUE(studentId, subjectId));
+        CREATE TABLE IF NOT EXISTS assignments (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT DEFAULT '', subjectId INTEGER DEFAULT 0, departmentId INTEGER DEFAULT 0, dueDate TEXT NOT NULL, createdBy INTEGER DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS device_tokens (userId INTEGER PRIMARY KEY, token TEXT NOT NULL, updatedAt INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, userId INTEGER, action TEXT, detail TEXT, createdAt INTEGER);
         CREATE TABLE IF NOT EXISTS notifications (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             title TEXT NOT NULL,
@@ -193,6 +199,15 @@ def init_db() -> None:
     )
     conn.commit()
     seed_data(conn)
+    if conn.execute("SELECT COUNT(*) FROM subjects").fetchone()[0] == 0:
+        conn.executemany("INSERT INTO subjects (name, code, departmentId) VALUES (?,?,1)",
+            [("DBMS","CO501"),("Operating Systems","CO502"),("Android Development","CO503")])
+        conn.executemany("INSERT INTO lecture_slots (subjectId,facultyId,departmentId,yearId,batchId,dayOfWeek,startTime,endTime,room) VALUES (?,3,1,3,1,?,?,?,?)",
+            [(1,0,"09:00","10:00","CR-12"),(2,0,"10:00","11:00","CR-12"),(3,1,"09:00","11:00","Lab 2"),(1,2,"11:00","12:00","CR-12")])
+        conn.executemany("INSERT INTO attendance_records (studentId,subjectId,present,total) VALUES (4,?,?,?)",
+            [(1,36,48),(2,30,44),(3,28,32)])
+        conn.execute("INSERT INTO assignments (title,description,subjectId,departmentId,dueDate,createdBy) VALUES ('DBMS Normalization','Submit BCNF exercises',1,1,date('now','+3 days'),3)")
+        conn.commit()
     conn.close()
 
 

@@ -1211,3 +1211,75 @@ def delete_bonafide(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN
     conn.commit()
     conn.close()
     return ok("Deleted", "Bonafide deleted")
+
+
+# ---------- Structured academic core (agent substrate) ----------
+class LectureSlotRequest(BaseModel):
+    subjectId: int; dayOfWeek: int; startTime: str; endTime: str; room: str = ""
+    departmentId: int = 0; yearId: int = 0; batchId: int = 0
+class AttendanceRequest(BaseModel):
+    studentId: int; subjectId: int; present: int; total: int
+class AssignmentRequest(BaseModel):
+    title: str; description: str = ""; subjectId: int = 0; departmentId: int = 0; dueDate: str
+
+@app.get("/academic/today")
+def academic_today(auth: dict = Depends(require_auth)):
+    import datetime
+    conn = get_connection(); uid = int(auth["sub"])
+    u = conn.execute("SELECT departmentId, yearId, batchId FROM users WHERE id=?", (uid,)).fetchone()
+    day = datetime.date.today().weekday()
+    rows = conn.execute("""SELECT l.*, s.name subject FROM lecture_slots l JOIN subjects s ON s.id=l.subjectId
+        WHERE l.dayOfWeek=? AND (l.departmentId IN (0,?) ) ORDER BY l.startTime""",
+        (day, u["departmentId"] if u else 0)).fetchall()
+    conn.close(); return ok([dict(r) for r in rows], "Today's lectures")
+
+@app.post("/academic/lecture-slots")
+def create_lecture_slot(body: LectureSlotRequest, auth: dict = Depends(require_role(SUPER, FACULTY))):
+    conn = get_connection()
+    cur = conn.execute("INSERT INTO lecture_slots (subjectId,facultyId,departmentId,yearId,batchId,dayOfWeek,startTime,endTime,room) VALUES (?,?,?,?,?,?,?,?,?)",
+        (body.subjectId, int(auth["sub"]), body.departmentId, body.yearId, body.batchId, body.dayOfWeek, body.startTime, body.endTime, body.room))
+    conn.commit(); conn.close(); return ok({"id": cur.lastrowid}, "Lecture slot created")
+
+@app.get("/academic/attendance/me")
+def my_attendance(auth: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("""SELECT a.*, s.name subject FROM attendance_records a JOIN subjects s ON s.id=a.subjectId WHERE a.studentId=?""",
+        (int(auth["sub"]),)).fetchall(); conn.close()
+    out = []
+    for r in rows:
+        pct = round(100 * r["present"] / r["total"], 1) if r["total"] else 0
+        need = 0
+        while r["total"] + need and (r["present"] + need) / (r["total"] + need) < 0.75:
+            need += 1
+        out.append({**dict(r), "percentage": pct, "lecturesNeededFor75": need})
+    return ok(out, "Attendance")
+
+@app.post("/academic/attendance")
+def upsert_attendance(body: AttendanceRequest, auth: dict = Depends(require_role(SUPER, FACULTY))):
+    if body.present < 0 or body.total < body.present:
+        return err("present must be between 0 and total")
+    conn = get_connection()
+    conn.execute("INSERT INTO attendance_records (studentId,subjectId,present,total) VALUES (?,?,?,?) ON CONFLICT(studentId,subjectId) DO UPDATE SET present=excluded.present,total=excluded.total",
+        (body.studentId, body.subjectId, body.present, body.total))
+    conn.commit(); conn.close(); return ok("SAVED", "Attendance saved")
+
+@app.get("/academic/assignments/due")
+def assignments_due(days: int = Query(7), auth: dict = Depends(require_auth)):
+    conn = get_connection()
+    rows = conn.execute("SELECT * FROM assignments WHERE dueDate BETWEEN date('now') AND date('now', ?) ORDER BY dueDate",
+        (f"+{max(0,min(days,90))} days",)).fetchall(); conn.close()
+    return ok([dict(r) for r in rows], "Assignments due")
+
+@app.post("/academic/assignments")
+def create_assignment(body: AssignmentRequest, auth: dict = Depends(require_role(SUPER, FACULTY))):
+    conn = get_connection()
+    cur = conn.execute("INSERT INTO assignments (title,description,subjectId,departmentId,dueDate,createdBy) VALUES (?,?,?,?,?,?)",
+        (body.title, body.description, body.subjectId, body.departmentId, body.dueDate, int(auth["sub"])))
+    conn.commit(); conn.close(); return ok({"id": cur.lastrowid}, "Assignment created")
+
+@app.post("/devices/token")
+def register_device_token(token: str = Query(...), auth: dict = Depends(require_auth)):
+    conn = get_connection()
+    conn.execute("INSERT INTO device_tokens (userId,token,updatedAt) VALUES (?,?,?) ON CONFLICT(userId) DO UPDATE SET token=excluded.token,updatedAt=excluded.updatedAt",
+        (int(auth["sub"]), token, int(time.time()*1000)))
+    conn.commit(); conn.close(); return ok("REGISTERED", "Device token registered")
