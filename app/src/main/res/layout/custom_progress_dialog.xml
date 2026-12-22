@@ -21,5 +21,5 @@
         android:layout_marginTop="8dp"
         android:text="Loading..."
         android:textSize="16sp"
-        android:textColor="@android:color/black" />
+        android:textColor="@color/colorOnSurface" />
 </LinearLayout>

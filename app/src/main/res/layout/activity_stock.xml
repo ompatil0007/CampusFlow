@@ -20,7 +20,7 @@
         android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="@color/black"
+        android:textColor="@color/colorOnSurface"
         android:textStyle="bold"
         android:text="Status"
         android:layout_below="@+id/action_bar"
@@ -45,8 +45,8 @@
         android:layout_alignParentBottom="true"
         android:visibility="gone"
         android:gravity="center"
-        android:text="No Data Found"
-        android:textColor="@color/red"
+        android:text="@string/empty_message"
+        android:textColor="@color/colorOnSurfaceVariant"
         android:textSize="18sp"
         android:textStyle="bold" />
 

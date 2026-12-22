@@ -19,7 +19,7 @@
         android:id="@+id/status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="@color/black"
+        android:textColor="@color/colorOnSurface"
         android:textStyle="bold"
         android:text="Status"
         android:layout_gravity="center"

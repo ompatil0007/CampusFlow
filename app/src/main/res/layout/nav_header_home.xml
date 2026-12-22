@@ -151,6 +151,6 @@
         android:drawableLeft="@android:drawable/ic_menu_edit"
         android:drawablePadding="10dp"
         android:layout_gravity="center"
-        android:textColor="@color/black"
-        android:backgroundTint="@color/white"/>
+        android:textColor="@color/colorOnSurface"
+        />
 </LinearLayout>

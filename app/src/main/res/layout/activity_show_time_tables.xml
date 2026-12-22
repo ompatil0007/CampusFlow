@@ -20,7 +20,7 @@
         android:layout_height="wrap_content"
         android:layout_below="@id/action_bar"
         app:tabGravity="fill"
-        android:backgroundTint="@color/white"
+        
         app:tabMode="fixed"
         app:tabIndicatorColor="@color/primary"/>
 

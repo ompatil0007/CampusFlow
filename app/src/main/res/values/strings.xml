@@ -67,4 +67,5 @@
     <string name="login_welcome">Welcome back</string>
     <string name="login_subtitle">Your campus, in flow.</string>
     <string name="signup">Create account</string>
+    <string name="empty_message">Nothing here yet\nWhen something is added, it will show up here.</string>
 </resources>

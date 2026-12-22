@@ -2,9 +2,9 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    app:cardElevation="10dp"
+    app:cardElevation="2dp"
     android:layout_margin="10dp"
-    android:backgroundTint="@color/white"
+    
     android:layout_height="wrap_content">
 
     <LinearLayout
@@ -33,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:textSize="18dp"
                 android:textStyle="bold"
-                android:textColor="@color/black"
+                android:textColor="@color/colorOnSurface"
                 android:text="Name"/>
 
 
@@ -43,7 +43,7 @@
                 android:layout_height="wrap_content"
                 android:textSize="15sp"
                 android:textStyle="italic"
-                android:textColor="@color/black"
+                android:textColor="@color/colorOnSurface"
                 android:text="Email"/>
 
 
@@ -53,7 +53,7 @@
                 android:layout_height="wrap_content"
                 android:textSize="15sp"
                 android:textStyle="italic"
-                android:textColor="@color/black"
+                android:textColor="@color/colorOnSurface"
                 android:text="phoneNo"/>
 
 
@@ -63,7 +63,7 @@
                 android:layout_height="wrap_content"
                 android:textSize="15sp"
                 android:textStyle="italic"
-                android:textColor="@color/black"
+                android:textColor="@color/colorOnSurface"
                 android:text="JoinDate"/>
 
         </LinearLayout>
