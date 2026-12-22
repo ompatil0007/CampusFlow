@@ -16,6 +16,7 @@ def run():
         keys={m["key"] for m in mods}
         for key in EXPECTED: assert key in keys, key
         assert c.get("/erp/modules?q=zzz-no-match",headers=student).json()["CONTENT"]==[]
+        assert c.get("/erp/modules?q=bus%20route",headers=student).json()["CONTENT"][0]["key"]=="transport"
         for key in EXPECTED:
             assert c.get(f"/erp/{key}",headers=student).status_code==200, key
             assert c.get(f"/erp/{key}/summary",headers=student).json()["STS"]=="200", key

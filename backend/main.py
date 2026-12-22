@@ -1417,15 +1417,20 @@ def _erp_visible(auth: dict, mod: dict, owner_id: int) -> bool:
 
 @app.get("/erp/modules")
 def erp_modules(q: str = Query(""), auth: dict = Depends(require_auth)):
-    q = q.strip().lower()
-    out = []
+    tokens = q.strip().lower().split()
+    scored = []
     for mod in ERP_MODULES.values():
         if not _erp_can(auth, mod["readRoles"]):
             continue
-        if q and q not in (mod["title"] + " " + mod["description"] + " " + mod["key"]).lower():
+        haystack = " ".join([mod["title"], mod["description"], mod["key"],
+                             " ".join(f["label"] for f in mod["fields"]),
+                             " ".join(mod["statuses"])]).lower()
+        if tokens and not all(t in haystack for t in tokens):
             continue
-        out.append({k: mod[k] for k in ("key", "title", "icon", "description", "fields", "statuses", "studentCreate")})
-    return ok(out, "ERP modules")
+        score = sum(2 if t in mod["title"].lower() else 1 for t in tokens)
+        scored.append((-score, mod["title"],
+                       {k: mod[k] for k in ("key", "title", "icon", "description", "fields", "statuses", "studentCreate")}))
+    return ok([m for _, _, m in sorted(scored)], "ERP modules")
 
 @app.get("/erp/{module}/summary")
 def erp_summary(module: str, auth: dict = Depends(require_auth)):
