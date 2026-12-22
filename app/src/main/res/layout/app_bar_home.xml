@@ -15,7 +15,7 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorPrimary"
+            android:background="@color/colorSurface" app:titleTextColor="@color/colorOnSurface"
             app:popupTheme="@style/Theme.CollegeApp.PopupOverlay" />
 
     </com.google.android.material.appbar.AppBarLayout>
