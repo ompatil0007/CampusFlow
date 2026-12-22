@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark tokens: same names, night values. Legacy black/white stay literal for
+         text-on-gradient use; surfaces/text should use colorSurface/colorOnSurface. -->
+    <color name="primary">#FFA5B4FC</color>
+    <color name="gray">#FFA8A3C0</color>
+    <color name="red">#FFFCA5A5</color>
+    <color name="colorPrimary">#FFA5B4FC</color>
+    <color name="colorOnPrimary">#FF1E1B4B</color>
+    <color name="colorPrimaryContainer">#FF3730A3</color>
+    <color name="colorOnPrimaryContainer">#FFE0E7FF</color>
+    <color name="colorSecondary">#FF5EEAD4</color>
+    <color name="colorOnSecondary">#FF042F2E</color>
+    <color name="colorSecondaryContainer">#FF115E59</color>
+    <color name="colorOnSecondaryContainer">#FFCCFBF1</color>
+    <color name="colorTertiary">#FFFCD34D</color>
+    <color name="colorOnTertiary">#FF451A03</color>
+    <color name="colorTertiaryContainer">#FF92400E</color>
+    <color name="colorOnTertiaryContainer">#FFFEF3C7</color>
+    <color name="colorError">#FFFCA5A5</color>
+    <color name="colorOnError">#FF7F1D1D</color>
+    <color name="colorErrorContainer">#FF991B1B</color>
+    <color name="colorOnErrorContainer">#FFFEE2E2</color>
+    <color name="colorBackground">#FF100E1A</color>
+    <color name="colorOnBackground">#FFEDEBF7</color>
+    <color name="colorSurface">#FF1B1829</color>
+    <color name="colorOnSurface">#FFEDEBF7</color>
+    <color name="colorSurfaceVariant">#FF332F4A</color>
+    <color name="colorOnSurfaceVariant">#FFC9C5DE</color>
+    <color name="colorOutline">#FF8B87A3</color>
+    <color name="colorOutlineVariant">#FF46435C</color>
+    <color name="colorPrimaryVariant">#FF818CF8</color>
+    <color name="colorSecondaryVariant">#FF2DD4BF</color>
+    <color name="success">#FF86EFAC</color>
+    <color name="warning">#FFFCD34D</color>
+    <color name="gradientStart">#FF4338CA</color>
+    <color name="gradientMid">#FF6D28D9</color>
+    <color name="gradientEnd">#FF115E59</color>
+</resources>

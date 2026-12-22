@@ -1,18 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
+    <!-- CampusFlow design tokens: indigo (trust/academic) + teal (fresh) + amber accent.
+         Legacy names (primary/black/white/gray/red) are kept so existing layouts keep working. -->
+    <color name="black">#FF14121F</color>
     <color name="white">#FFFFFFFF</color>
-    <color name="gray">#6F6F6F</color>
-    <color name="primary">#039BE5</color>
-    <color name="red">#FF0000</color>
+    <color name="gray">#FF6B7280</color>
+    <color name="primary">#FF4F46E5</color>
+    <color name="red">#FFDC2626</color>
 
-
-    <color name="colorPrimary">#039BE5</color>
-    <color name="colorPrimaryVariant">#1E88E5</color>
-    <color name="colorOnPrimary">#FFFFFF</color>
-    <color name="colorSecondary">#03DAC6</color>
-    <color name="colorSecondaryVariant">#018786</color>
-    <color name="colorOnSecondary">#000000</color>
-
-
+    <color name="colorPrimary">#FF4F46E5</color>
+    <color name="colorOnPrimary">#FFFFFFFF</color>
+    <color name="colorPrimaryContainer">#FFE0E7FF</color>
+    <color name="colorOnPrimaryContainer">#FF1E1B4B</color>
+    <color name="colorSecondary">#FF0F766E</color>
+    <color name="colorOnSecondary">#FFFFFFFF</color>
+    <color name="colorSecondaryContainer">#FFCCFBF1</color>
+    <color name="colorOnSecondaryContainer">#FF042F2E</color>
+    <color name="colorTertiary">#FFB45309</color>
+    <color name="colorOnTertiary">#FFFFFFFF</color>
+    <color name="colorTertiaryContainer">#FFFEF3C7</color>
+    <color name="colorOnTertiaryContainer">#FF451A03</color>
+    <color name="colorError">#FFDC2626</color>
+    <color name="colorOnError">#FFFFFFFF</color>
+    <color name="colorErrorContainer">#FFFEE2E2</color>
+    <color name="colorOnErrorContainer">#FF7F1D1D</color>
+    <color name="colorBackground">#FFF7F7FB</color>
+    <color name="colorOnBackground">#FF14121F</color>
+    <color name="colorSurface">#FFFFFFFF</color>
+    <color name="colorOnSurface">#FF14121F</color>
+    <color name="colorSurfaceVariant">#FFE7E5F4</color>
+    <color name="colorOnSurfaceVariant">#FF46435C</color>
+    <color name="colorOutline">#FF8B87A3</color>
+    <color name="colorOutlineVariant">#FFC9C5DE</color>
+    <color name="colorPrimaryVariant">#FF4338CA</color>
+    <color name="colorSecondaryVariant">#FF115E59</color>
+    <color name="success">#FF15803D</color>
+    <color name="warning">#FFB45309</color>
+    <color name="gradientStart">#FF4F46E5</color>
+    <color name="gradientMid">#FF7C3AED</color>
+    <color name="gradientEnd">#FF0F766E</color>
 </resources>
