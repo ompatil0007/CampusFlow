@@ -14,7 +14,7 @@ lifecycleViewmodelKtx = "2.8.7"
 navigationFragmentKtx = "2.8.5"
 navigationUiKtx = "2.8.5"
 googleGmsGoogleServices = "4.4.2"
-firebaseMessaging = "24.1.0"
+firebaseMessaging = "26.0.3"
 firebaseStorage = "21.0.1"
 
 [libraries]
