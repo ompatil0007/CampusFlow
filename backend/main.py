@@ -58,13 +58,39 @@ def create_token(user_id: int, email: str, role: str) -> str:
 
 
 def require_auth(authorization: Optional[str] = Header(default=None)) -> dict:
-    if not authorization:
+    if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing Authorization header")
-    token = authorization.replace("Bearer ", "").strip()
+    token = authorization[7:].strip()
     try:
-        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        claims = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
     except jwt.PyJWTError as exc:
-        raise HTTPException(status_code=401, detail=f"Invalid token: {exc}") from exc
+        raise HTTPException(status_code=401, detail="Invalid or expired token") from exc
+    # Re-check user still exists/enabled and role has not changed since issuance.
+    conn = get_connection()
+    user = conn.execute("SELECT id, roleName, enabled FROM users WHERE id = ?", (claims.get("sub"),)).fetchone()
+    conn.close()
+    if not user or not user["enabled"]:
+        raise HTTPException(status_code=401, detail="Account disabled or not found")
+    claims["role"] = user["roleName"]
+    return claims
+
+
+def require_role(*roles: str):
+    def dependency(auth: dict = Depends(require_auth)) -> dict:
+        if auth.get("role") not in roles:
+            raise HTTPException(status_code=403, detail="Insufficient role permissions")
+        return auth
+    return dependency
+
+
+SUPER = "ROLE_SUPER_ADMIN"; PRINCIPAL = "ROLE_PRINCIPLE"; FACULTY = "ROLE_FACULTY"
+STUDENT = "ROLE_STUDENT"; OFFICE = "ROLE_OFFICE"; LIB = "ROLE_LIB"
+COOP = "ROLE_COOPERATIVE"; WARDEN = "ROLE_WARDEN"
+STAFF = (SUPER, PRINCIPAL, FACULTY, OFFICE, LIB, COOP, WARDEN)
+
+def assert_self_or_staff(auth: dict, user_id: int) -> None:
+    if str(auth.get("sub")) != str(user_id) and auth.get("role") not in STAFF:
+        raise HTTPException(status_code=403, detail="Cannot access another user's data")
 
 
 def row_to_user(row: Any) -> dict:
@@ -284,42 +310,42 @@ def register_staff_user(body: CreateUserRequest, role_name: str, designation: st
 
 
 @app.post("/auth/super/register")
-def create_super_admin(body: CreateUserRequest):
+def create_super_admin(body: CreateUserRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     return register_staff_user(body, "ROLE_SUPER_ADMIN", "Super Admin")
 
 
 @app.post("/auth/principle/register")
-def create_principle(body: CreateUserRequest, _: dict = Depends(require_auth)):
+def create_principle(body: CreateUserRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     return register_staff_user(body, "ROLE_PRINCIPLE", "Principal")
 
 
 @app.post("/auth/faculty/register/{departmentId}")
-def create_faculty(departmentId: int, body: CreateUserRequest, _: dict = Depends(require_auth)):
+def create_faculty(departmentId: int, body: CreateUserRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE'))):
     return register_staff_user(body, "ROLE_FACULTY", "Faculty", departmentId)
 
 
 @app.post("/auth/lib/register")
-def create_lib(body: CreateUserRequest, _: dict = Depends(require_auth)):
+def create_lib(body: CreateUserRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     return register_staff_user(body, "ROLE_LIB", "Librarian")
 
 
 @app.post("/auth/cooperative/register")
-def create_cooperative(body: CreateUserRequest, _: dict = Depends(require_auth)):
+def create_cooperative(body: CreateUserRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     return register_staff_user(body, "ROLE_COOPERATIVE", "Co-operative Store Manager")
 
 
 @app.post("/auth/hostel/register")
-def create_warden(body: CreateUserRequest, _: dict = Depends(require_auth)):
+def create_warden(body: CreateUserRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     return register_staff_user(body, "ROLE_WARDEN", "Hostel Warden")
 
 
 @app.post("/auth/office/register")
-def create_office(body: CreateUserRequest, _: dict = Depends(require_auth)):
+def create_office(body: CreateUserRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     return register_staff_user(body, "ROLE_OFFICE", "Office Staff")
 
 
 @app.post("/student/create/{yearId}/{departmentId}/{batchId}")
-def add_student(yearId: int, departmentId: int, batchId: int, body: CreateStudentRequest):
+def add_student(yearId: int, departmentId: int, batchId: int, body: CreateStudentRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_OFFICE'))):
     conn = get_connection()
     if conn.execute("SELECT id FROM users WHERE email = ?", (body.email.strip(),)).fetchone():
         conn.close()
@@ -348,7 +374,7 @@ def get_all_roles(_: dict = Depends(require_auth)):
 
 
 @app.get("/user/role/{roleName}")
-def get_all_users_by_role(roleName: str, _: dict = Depends(require_auth)):
+def get_all_users_by_role(roleName: str, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE'))):
     conn = get_connection()
     rows = conn.execute("SELECT * FROM users WHERE roleName = ? ORDER BY id DESC", (roleName,)).fetchall()
     users = [row_to_user(r) for r in rows]
@@ -403,7 +429,7 @@ def get_banners(_: dict = Depends(require_auth)):
 
 
 @app.post("/banner/create")
-def create_banner(body: AddBannerRequest, _: dict = Depends(require_auth)):
+def create_banner(body: AddBannerRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     now_ms = int(time.time() * 1000)
     cur = conn.execute("INSERT INTO banners (title, imageLink, creationDate) VALUES (?, ?, ?)", (body.title, body.imageLink, now_ms))
@@ -414,7 +440,7 @@ def create_banner(body: AddBannerRequest, _: dict = Depends(require_auth)):
 
 
 @app.delete("/banner/{id}")
-def delete_banner(id: int, _: dict = Depends(require_auth)):
+def delete_banner(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     conn.execute("DELETE FROM banners WHERE id = ?", (id,))
     conn.commit()
@@ -433,7 +459,7 @@ def get_all_departments():
 
 
 @app.post("/department/create")
-def create_department(body: CreateDepartmentRequest, _: dict = Depends(require_auth)):
+def create_department(body: CreateDepartmentRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     cur = conn.execute("INSERT INTO departments (name, description) VALUES (?, ?)", (body.name, body.description))
     conn.commit()
@@ -443,7 +469,7 @@ def create_department(body: CreateDepartmentRequest, _: dict = Depends(require_a
 
 
 @app.delete("/department/{id}")
-def delete_department(id: int, _: dict = Depends(require_auth)):
+def delete_department(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     conn.execute("DELETE FROM departments WHERE id = ?", (id,))
     conn.commit()
@@ -460,7 +486,7 @@ def get_all_years():
 
 
 @app.post("/year/create")
-def create_year(body: CreateYearRequest, _: dict = Depends(require_auth)):
+def create_year(body: CreateYearRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     cur = conn.execute("INSERT INTO years (year) VALUES (?)", (body.year,))
     conn.commit()
@@ -470,7 +496,7 @@ def create_year(body: CreateYearRequest, _: dict = Depends(require_auth)):
 
 
 @app.delete("/year/{id}")
-def delete_year(id: int, _: dict = Depends(require_auth)):
+def delete_year(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     conn.execute("DELETE FROM years WHERE id = ?", (id,))
     conn.commit()
@@ -487,7 +513,7 @@ def get_all_batches(departmentId: int):
 
 
 @app.post("/batch/create/{departmentId}")
-def create_batch(departmentId: int, body: AddBatchRequest, _: dict = Depends(require_auth)):
+def create_batch(departmentId: int, body: AddBatchRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     cur = conn.execute(
         "INSERT INTO batches (batchName, batchDescription, departmentId) VALUES (?, ?, ?)",
@@ -500,7 +526,7 @@ def create_batch(departmentId: int, body: AddBatchRequest, _: dict = Depends(req
 
 
 @app.delete("/batch/{batchId}")
-def delete_batch(batchId: int, _: dict = Depends(require_auth)):
+def delete_batch(batchId: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     conn.execute("DELETE FROM batches WHERE id = ?", (batchId,))
     conn.commit()
@@ -566,23 +592,29 @@ def get_spreadsheets_by_category_name(category: str = Query(...), _: dict = Depe
 
 
 @app.post("/spreadsheet/create/{departmentId}/{userId}")
-def create_spreadsheet(departmentId: int, userId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+def create_spreadsheet(departmentId: int, userId: int, body: CreateSpreadSheetRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_FACULTY', 'ROLE_OFFICE', 'ROLE_WARDEN'))):
+    assert_self_or_staff(auth, userId)
     return insert_spreadsheet(body.category, departmentId, userId, body)
 
 
 @app.post("/spreadsheet/create/budget/{userId}")
-def create_budget(userId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+def create_budget(userId: int, body: CreateSpreadSheetRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_OFFICE'))):
+    assert_self_or_staff(auth, userId)
     return insert_spreadsheet(body.category or "BUDGET", 0, userId, body)
 
 
 @app.post("/spreadsheet/create/penalty/{userId}")
-def create_penalty(userId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+def create_penalty(userId: int, body: CreateSpreadSheetRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_WARDEN'))):
+    assert_self_or_staff(auth, userId)
     return insert_spreadsheet(body.category or "PENALTY", 0, userId, body)
 
 
 @app.put("/spreadsheet/update/{sheetId}")
-def update_sheet(sheetId: int, body: CreateSpreadSheetRequest, _: dict = Depends(require_auth)):
+def update_sheet(sheetId: int, body: CreateSpreadSheetRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_FACULTY', 'ROLE_OFFICE', 'ROLE_WARDEN'))):
     conn = get_connection()
+    owner = conn.execute("SELECT userId FROM spreadsheets WHERE id = ?", (sheetId,)).fetchone()
+    if owner and str(owner["userId"]) != str(auth.get("sub")) and auth.get("role") not in (SUPER, PRINCIPAL):
+        conn.close(); raise HTTPException(status_code=403, detail="Not the owner")
     conn.execute(
         "UPDATE spreadsheets SET title = ?, description = ?, category = ?, link = ?, imageLink = ? WHERE id = ?",
         (body.title, body.description, body.category, body.link, body.imageLink, sheetId),
@@ -596,7 +628,7 @@ def update_sheet(sheetId: int, body: CreateSpreadSheetRequest, _: dict = Depends
 
 
 @app.delete("/spreadsheet/delete/{sheetId}")
-def delete_sheet(sheetId: int, _: dict = Depends(require_auth)):
+def delete_sheet(sheetId: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_FACULTY', 'ROLE_OFFICE', 'ROLE_WARDEN'))):
     conn = get_connection()
     conn.execute("DELETE FROM spreadsheets WHERE id = ?", (sheetId,))
     conn.commit()
@@ -607,7 +639,7 @@ def delete_sheet(sheetId: int, _: dict = Depends(require_auth)):
 # ---------- Notifications ----------
 
 @app.post("/api/notifications/send")
-def send_notification(title: str = Query(...), description: str = Query(...), _: dict = Depends(require_auth)):
+def send_notification(title: str = Query(...), description: str = Query(...), auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_FACULTY', 'ROLE_OFFICE', 'ROLE_WARDEN'))):
     conn = get_connection()
     conn.execute("INSERT INTO notifications (title, description, createdAt) VALUES (?, ?, ?)", (title, description, int(time.time() * 1000)))
     conn.commit()
@@ -638,7 +670,8 @@ def get_all_deadlines(_: dict = Depends(require_auth)):
 
 
 @app.post("/deadline/create/{userId}")
-def create_deadline(userId: int, body: CreateDeadlineRequest, _: dict = Depends(require_auth)):
+def create_deadline(userId: int, body: CreateDeadlineRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_OFFICE'))):
+    assert_self_or_staff(auth, userId)
     conn = get_connection()
     now_ms = int(time.time() * 1000)
     cur = conn.execute(
@@ -661,7 +694,7 @@ def create_deadline(userId: int, body: CreateDeadlineRequest, _: dict = Depends(
 
 
 @app.put("/deadline/update/{deadlineId}")
-def update_deadline(deadlineId: int, body: CreateDeadlineRequest, _: dict = Depends(require_auth)):
+def update_deadline(deadlineId: int, body: CreateDeadlineRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_OFFICE'))):
     conn = get_connection()
     conn.execute(
         "UPDATE deadlines SET title = ?, description = ?, startDate = ?, endDate = ? WHERE id = ?",
@@ -686,7 +719,7 @@ def update_deadline(deadlineId: int, body: CreateDeadlineRequest, _: dict = Depe
 
 
 @app.delete("/deadline/{deadlineId}")
-def delete_deadline(deadlineId: int, _: dict = Depends(require_auth)):
+def delete_deadline(deadlineId: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_OFFICE'))):
     conn = get_connection()
     conn.execute("DELETE FROM deadlines WHERE id = ?", (deadlineId,))
     conn.commit()
@@ -717,7 +750,8 @@ def get_all_books(_: dict = Depends(require_auth)):
 
 
 @app.post("/books/create/{userId}")
-def create_book(userId: int, body: AddBookRequest, _: dict = Depends(require_auth)):
+def create_book(userId: int, body: AddBookRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_LIB'))):
+    assert_self_or_staff(auth, userId)
     conn = get_connection()
     cur = conn.execute(
         "INSERT INTO books (title, author, publisher, description, bookLink, userId) VALUES (?, ?, ?, ?, ?, ?)",
@@ -739,7 +773,7 @@ def create_book(userId: int, body: AddBookRequest, _: dict = Depends(require_aut
 
 
 @app.put("/books/update/{bookId}")
-def update_book(bookId: int, body: AddBookRequest, _: dict = Depends(require_auth)):
+def update_book(bookId: int, body: AddBookRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_LIB'))):
     conn = get_connection()
     conn.execute(
         "UPDATE books SET title = ?, author = ?, publisher = ?, description = ?, bookLink = ? WHERE id = ?",
@@ -764,7 +798,7 @@ def update_book(bookId: int, body: AddBookRequest, _: dict = Depends(require_aut
 
 
 @app.delete("/books/{bookId}")
-def delete_book(bookId: int, _: dict = Depends(require_auth)):
+def delete_book(bookId: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_LIB'))):
     conn = get_connection()
     conn.execute("DELETE FROM books WHERE id = ?", (bookId,))
     conn.commit()
@@ -783,7 +817,7 @@ def get_all_store(_: dict = Depends(require_auth)):
 
 
 @app.post("/store/add")
-def create_store(body: CreateStoreRequest, _: dict = Depends(require_auth)):
+def create_store(body: CreateStoreRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     cur = conn.execute("INSERT OR IGNORE INTO stores (category, status) VALUES (?, 1)", (body.category,))
     conn.commit()
@@ -793,7 +827,10 @@ def create_store(body: CreateStoreRequest, _: dict = Depends(require_auth)):
 
 
 @app.put("/store/toggle-status")
-def toggle_store_status(category: str = Query(...), _: dict = Depends(require_auth)):
+def toggle_store_status(category: str = Query(...), auth: dict = Depends(require_auth)):
+    allowed = {"LIB": (SUPER, LIB), "GODOWN": (SUPER, COOP), "HOSTEL": (SUPER, WARDEN)}
+    if auth.get("role") not in allowed.get(category.upper(), (SUPER,)):
+        raise HTTPException(status_code=403, detail="Insufficient role permissions")
     conn = get_connection()
     row = conn.execute("SELECT id, status FROM stores WHERE category = ?", (category,)).fetchone()
     if not row:
@@ -817,7 +854,7 @@ def get_store_status(category: str = Query(...), _: dict = Depends(require_auth)
 
 
 @app.delete("/store/")
-def delete_store(category: str = Query(...), _: dict = Depends(require_auth)):
+def delete_store(category: str = Query(...), auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     conn.execute("DELETE FROM stores WHERE category = ?", (category,))
     conn.commit()
@@ -834,7 +871,7 @@ def get_all_stocks(_: dict = Depends(require_auth)):
 
 
 @app.post("/stock/add")
-def add_stock(body: AddStockRequest, _: dict = Depends(require_auth)):
+def add_stock(body: AddStockRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_COOPERATIVE'))):
     conn = get_connection()
     cur = conn.execute("INSERT INTO stocks (title, description, price, status) VALUES (?, ?, ?, 1)", (body.title, body.description, body.price))
     conn.commit()
@@ -844,7 +881,7 @@ def add_stock(body: AddStockRequest, _: dict = Depends(require_auth)):
 
 
 @app.put("/stock/status/{stockId}")
-def update_stock_status(stockId: int, _: dict = Depends(require_auth)):
+def update_stock_status(stockId: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_COOPERATIVE'))):
     conn = get_connection()
     r = conn.execute("SELECT status FROM stocks WHERE id = ?", (stockId,)).fetchone()
     if not r:
@@ -858,7 +895,7 @@ def update_stock_status(stockId: int, _: dict = Depends(require_auth)):
 
 
 @app.delete("/stock/{stockId}")
-def delete_stock(stockId: int, _: dict = Depends(require_auth)):
+def delete_stock(stockId: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_COOPERATIVE'))):
     conn = get_connection()
     conn.execute("DELETE FROM stocks WHERE id = ?", (stockId,))
     conn.commit()
@@ -913,7 +950,7 @@ def create_timetable(
 
 
 @app.put("/timetable/update/{id}")
-def update_timetable(id: int, body: CreateTimeTableRequest, _: dict = Depends(require_auth)):
+def update_timetable(id: int, body: CreateTimeTableRequest, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     conn.execute(
         "UPDATE timetables SET title = ?, description = ?, category = ?, downloadUrl = ? WHERE id = ?",
@@ -928,7 +965,7 @@ def update_timetable(id: int, body: CreateTimeTableRequest, _: dict = Depends(re
 
 
 @app.delete("/timetable/{id}")
-def delete_timetable(id: int, _: dict = Depends(require_auth)):
+def delete_timetable(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN'))):
     conn = get_connection()
     conn.execute("DELETE FROM timetables WHERE id = ?", (id,))
     conn.commit()
@@ -958,7 +995,8 @@ def get_all_reports(_: dict = Depends(require_auth)):
 
 
 @app.get("/report/student/{studentId}")
-def get_reports_by_student(studentId: int, _: dict = Depends(require_auth)):
+def get_reports_by_student(studentId: int, auth: dict = Depends(require_auth)):
+    assert_self_or_staff(auth, studentId)
     conn = get_connection()
     rows = conn.execute("SELECT * FROM reports WHERE studentId = ? ORDER BY id DESC", (studentId,)).fetchall()
     st = conn.execute("SELECT * FROM users WHERE id = ?", (studentId,)).fetchone()
@@ -972,7 +1010,8 @@ def get_reports_by_student(studentId: int, _: dict = Depends(require_auth)):
 
 
 @app.post("/report/create/{studentId}")
-def create_report(studentId: int, body: CreateLostReportRequest, _: dict = Depends(require_auth)):
+def create_report(studentId: int, body: CreateLostReportRequest, auth: dict = Depends(require_auth)):
+    assert_self_or_staff(auth, studentId)
     conn = get_connection()
     cur = conn.execute(
         "INSERT INTO reports (title, description, link, status, studentId) VALUES (?, ?, ?, ?, ?)",
@@ -1011,7 +1050,7 @@ def delete_report(reportId: int, _: dict = Depends(require_auth)):
 # ---------- Hostel Admissions ----------
 
 @app.get("/admission/")
-def get_all_admissions(_: dict = Depends(require_auth)):
+def get_all_admissions(auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_WARDEN'))):
     conn = get_connection()
     rows = conn.execute("SELECT * FROM admissions ORDER BY id DESC").fetchall()
     conn.close()
@@ -1035,7 +1074,8 @@ def get_all_admissions(_: dict = Depends(require_auth)):
 
 
 @app.post("/admission/{studentId}")
-def add_admission(studentId: int, body: AddAdmissionRequest, _: dict = Depends(require_auth)):
+def add_admission(studentId: int, body: AddAdmissionRequest, auth: dict = Depends(require_auth)):
+    assert_self_or_staff(auth, studentId)
     conn = get_connection()
     cur = conn.execute(
         """
@@ -1063,7 +1103,7 @@ def add_admission(studentId: int, body: AddAdmissionRequest, _: dict = Depends(r
 
 
 @app.put("/admission/approve/{id}")
-def approve_admission(id: int, _: dict = Depends(require_auth)):
+def approve_admission(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_WARDEN'))):
     conn = get_connection()
     r = conn.execute("SELECT studentId FROM admissions WHERE id = ?", (id,)).fetchone()
     if r:
@@ -1075,7 +1115,7 @@ def approve_admission(id: int, _: dict = Depends(require_auth)):
 
 
 @app.put("/admission/reject/{id}")
-def reject_admission(id: int, _: dict = Depends(require_auth)):
+def reject_admission(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_WARDEN'))):
     conn = get_connection()
     r = conn.execute("SELECT studentId FROM admissions WHERE id = ?", (id,)).fetchone()
     if r:
@@ -1089,7 +1129,7 @@ def reject_admission(id: int, _: dict = Depends(require_auth)):
 # ---------- Bonafide Certificates ----------
 
 @app.get("/bonafide/")
-def get_all_bonafide(_: dict = Depends(require_auth)):
+def get_all_bonafide(auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_PRINCIPLE', 'ROLE_OFFICE'))):
     conn = get_connection()
     rows = conn.execute("SELECT * FROM bonafides ORDER BY id DESC").fetchall()
     result = []
@@ -1106,7 +1146,8 @@ def get_all_bonafide(_: dict = Depends(require_auth)):
 
 
 @app.get("/bonafide/student/{studentId}")
-def get_bonafide_by_student(studentId: int, _: dict = Depends(require_auth)):
+def get_bonafide_by_student(studentId: int, auth: dict = Depends(require_auth)):
+    assert_self_or_staff(auth, studentId)
     conn = get_connection()
     rows = conn.execute("SELECT * FROM bonafides WHERE studentId = ? ORDER BY id DESC", (studentId,)).fetchall()
     st = conn.execute("SELECT * FROM users WHERE id = ?", (studentId,)).fetchone()
@@ -1117,7 +1158,8 @@ def get_bonafide_by_student(studentId: int, _: dict = Depends(require_auth)):
 
 
 @app.post("/bonafide/create/{studentId}")
-def create_bonafide(studentId: int, body: CreateBonafideRequest, _: dict = Depends(require_auth)):
+def create_bonafide(studentId: int, body: CreateBonafideRequest, auth: dict = Depends(require_auth)):
+    assert_self_or_staff(auth, studentId)
     conn = get_connection()
     cur = conn.execute("INSERT INTO bonafides (title, description, studentId) VALUES (?, ?, ?)", (body.title, body.description, studentId))
     conn.commit()
@@ -1129,7 +1171,7 @@ def create_bonafide(studentId: int, body: CreateBonafideRequest, _: dict = Depen
 
 
 @app.delete("/bonafide/{id}")
-def delete_bonafide(id: int, _: dict = Depends(require_auth)):
+def delete_bonafide(id: int, auth: dict = Depends(require_role('ROLE_SUPER_ADMIN', 'ROLE_OFFICE'))):
     conn = get_connection()
     conn.execute("DELETE FROM bonafides WHERE id = ?", (id,))
     conn.commit()
